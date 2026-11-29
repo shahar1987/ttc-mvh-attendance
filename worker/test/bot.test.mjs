@@ -1516,6 +1516,17 @@ console.log("24h window ok");
   await webhook("סתם שאלה") ; // אחרי הנוסח — חוזר לשיחה רגילה
   assert.equal(geminiCalls.length > calls, true);
 }
+// 29.11: נוסח חדש בהודעה קולית אחרי "שינוי N" נרשם לאותו פריט, לא עובר למודל כשאלה
+{
+  await webhook("", env.OWNER_PHONE, "m" + Math.random(), { type: "interactive", context: { id: "card-מוח שינוי 70" }, interactive: { type: "button_reply", button_reply: { id: "מוח שינוי 70", title: "שינוי" } } });
+  geminiQueue.push([{ text: "נוסח חברותי יותר" }]); // התמלול בלבד
+  const calls = geminiCalls.length;
+  await webhook("", env.OWNER_PHONE, "a70", { type: "audio", audio: { id: "media/aud" } });
+  assert.equal(geminiCalls.length, calls + 1, "רק תמלול, בלי תשובת מודל");
+  assert.equal(docs.get("agentReports/bot").log.at(-1).user, "מוח 70 נוסח: 🎤 נוסח חברותי יותר");
+  assert.equal(sent.at(-1).text.body, "הנוסח החדש התקבל · בטיפול");
+}
+console.log("voice edit ok");
 // קובץ: נקרא בלי כלים, מחזיר כפתורים, ו"שמור" עובר לקלוד פעם אחת בלבד
 {
   const before = geminiCalls.length;

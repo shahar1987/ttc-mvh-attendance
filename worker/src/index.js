@@ -299,9 +299,11 @@ async function handle(m, env) {
         return;
       }
     }
-    if (code || (edit && m.type === "text")) {
+    // נוסח חדש בהודעה קולית אחרי "שינוי N" — גם הוא הנוסח, לא שאלה למודל (29.11: הנוסח ל"מוח 70" הלך לפריט אחר)
+    const heard = edit && m.type === "audio" ? await transcribe(env, await downloadMedia(wa, m.audio.id), staffNames(await store.list("users").catch(() => []))).catch(() => null) : null;
+    if (code || (edit && (m.type === "text" || heard))) {
       const shift = /^(מוח|פרסום) שינוי (\d+)$/.exec(text);
-      const user = edit && !code ? `${edit.kind || "מוח"} ${edit.n} נוסח: ${text}` : text;
+      const user = edit && !code ? `${edit.kind || "מוח"} ${edit.n} נוסח: ${heard ? `🎤 ${heard}` : text}` : text;
       const n = shift?.[2] || /(\d+)$/.exec(user.split(" נוסח:")[0])?.[1];
       const cardKey = user.startsWith("פרסום") ? `פרסום ${n}` : n; // מספרי פרסום ומוח נפרדים
       // התשובה מצטטת את הכרטיס שעליו לחץ, והמזהה שלו נשמר — כך גם "נשלח לדור" שיגיע אחר כך יופיע על אותו כרטיס
