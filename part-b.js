@@ -5052,6 +5052,8 @@ function Q() {
           users: l,
           players: statPlayers,
           attendance: statAtt,
+          // דוח יומי מראה גם היעדרות מוצדקת, שלא נספרת בשאר הדוחות
+          dailyAttendance: onlyHeldTrainings(n).filter((r) => !trialIds.has(r.playerId)),
           cancellations,
           readOnly: vw,
         }),

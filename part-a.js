@@ -2718,12 +2718,231 @@ function PlayerSearch({ players, groups, onPick }) {
       ),
   );
 }
-function ReportsScreen({ groups, users, players, attendance, cancellations, readOnly: RO, initialPick }) {
+// 29.11: דוח יומי על קבוצה — מי הגיע, מי לא, מי לא סומן ומי סימן, באימון אחד. יוצא להדפסה/PDF,
+// לאקסל, או כטקסט לשיתוף בוואטסאפ. קריאה בלבד: לא כותב כלום ל-Firestore.
+function ReportDailyGroup({ groups, users, players, attendance, cancellations }) {
+  let today = E(),
+    lastDateOf = (gid) =>
+      attendance.reduce((m, r) => (r.groupId === gid && r.date <= today && r.date > m ? r.date : m), "") || today,
+    [groupId, setGroupId] = b(groups[0]?.id || ""),
+    [date, setDate] = b(() => lastDateOf(groups[0]?.id || "")),
+    [copied, setCopied] = b(!1);
+  j(() => {
+    date && date < ATT_HISTORY_FROM && requestOlderAttendance(date);
+  }, [date]);
+  let group = groups.find((g) => g.id === groupId),
+    gName = group ? group.name : "",
+    recent = Array.from(new Set(attendance.filter((r) => r.groupId === groupId && r.date <= today).map((r) => r.date)))
+      .sort()
+      .reverse()
+      .slice(0, 6),
+    canc = findCancellation(cancellations, groupId, date),
+    recs = attendance.filter((r) => r.groupId === groupId && r.date === date),
+    st = {},
+    who = new Set();
+  recs.forEach((r) => {
+    st[r.playerId] !== "Present" && (st[r.playerId] = r.status === "Present" ? "Present" : r.excused ? "Excused" : "Absent");
+    r.markedBy && who.add(r.markedBy);
+  });
+  let roster = players
+      .filter((p) => (p.groupId === groupId && p.isActive && !p.deleted) || st[p.id])
+      .sort((a, c) => a.name.localeCompare(c.name, "he")),
+    of = (s) => roster.filter((p) => (st[p.id] || "None") === s),
+    here = of("Present"),
+    away = of("Absent"),
+    exc = of("Excused"),
+    none = of("None"),
+    counted = here.length + away.length,
+    pct = counted ? Math.round((here.length / counted) * 100) : null,
+    markers = [...who].map((uid) => ((users || []).find((u) => u.id === uid) || {}).name).filter(Boolean),
+    dayName = date ? new Date(date + "T00:00:00").toLocaleDateString("he-IL", { weekday: "long" }) : "",
+    label = { Present: "הגיע", Absent: "לא הגיע", Excused: "מוצדק", None: "לא סומן" },
+    tone = { Present: "good", Absent: "bad", Excused: "muted", None: "warn" },
+    names = (a) => a.map((p) => p.name).join(", "),
+    doc = {
+      title: "דוח יומי לקבוצה",
+      scope: gName,
+      period: `יום ${dayName}, ${date ? formatHeDate(date) : ""}`,
+      file: reportFile("דוח יומי", gName, date),
+      kpis: canc
+        ? [{ label: "האימון בוטל", value: cancellationLabel(canc) || "בוטל", tone: "warn" }]
+        : [
+            { label: "בקבוצה", value: roster.length },
+            { label: "הגיעו", value: here.length, tone: "good" },
+            { label: "לא הגיעו", value: away.length, tone: away.length ? "bad" : "good" },
+            { label: "נוכחות", value: pct === null ? "–" : `${pct}%`, tone: reportPctTone(pct) },
+            ...(none.length ? [{ label: "לא סומנו", value: none.length, tone: "warn" }] : []),
+          ],
+      highlights: canc
+        ? []
+        : [
+            away.length ? `לא הגיעו: ${names(away)}` : "",
+            exc.length ? `היעדרות מוצדקת: ${names(exc)}` : "",
+            none.length ? `לא סומנו: ${names(none)}` : "",
+            markers.length ? `סימן/ה נוכחות: ${markers.join(", ")}` : "",
+          ].filter(Boolean),
+      note: "היעדרות מוצדקת לא נספרת באחוז הנוכחות.",
+      tables: canc
+        ? []
+        : [
+            {
+              title: "נוכחות באימון",
+              cols: [{ h: "שחקן" }, { h: "סטטוס", center: !0, w: "28mm" }],
+              rows: roster.map((p) => {
+                let s = st[p.id] || "None";
+                return [p.name, { v: label[s], tone: tone[s] }];
+              }),
+              foot: ["הגיעו", `${here.length} מתוך ${counted}`],
+            },
+          ],
+    },
+    shareText = () =>
+      [
+        `דוח יומי · ${gName}`,
+        `יום ${dayName}, ${date ? formatHeDate(date) : ""}`,
+        "",
+        ...(canc
+          ? [`האימון בוטל${cancellationLabel(canc) ? `: ${cancellationLabel(canc)}` : ""}`]
+          : recs.length === 0
+            ? ["לא נרשמה נוכחות לאימון הזה"]
+            : [
+                `הגיעו ${here.length} מתוך ${counted}${pct === null ? "" : ` (${pct}%)`}`,
+                here.length ? `✅ ${names(here)}` : "",
+                away.length ? `❌ לא הגיעו: ${names(away)}` : "",
+                exc.length ? `🤒 מוצדק: ${names(exc)}` : "",
+                none.length ? `⬜ לא סומנו: ${names(none)}` : "",
+              ]),
+      ]
+        .filter((x, i) => x !== "" || i === 2)
+        .join("\n"),
+    share = () => {
+      let t = shareText();
+      navigator.share
+        ? navigator.share({ text: t }).catch(() => {})
+        : navigator.clipboard &&
+          navigator.clipboard.writeText(t).then(() => (setCopied(!0), setTimeout(() => setCopied(!1), 2e3)));
+    },
+    section = (title, list, cls) =>
+      list.length > 0 &&
+      e.createElement(
+        "div",
+        { className: "bg-white rounded-xl border border-slate-200 px-4 py-3 flex flex-col gap-1" },
+        e.createElement("p", { className: `text-sm font-bold ${cls}` }, `${title} (${list.length})`),
+        e.createElement("p", { className: "text-sm text-slate-700 leading-relaxed" }, names(list)),
+      ),
+    input = "border border-slate-200 rounded-lg py-2.5 px-3 text-sm outline-none bg-white";
+  return e.createElement(
+    "div",
+    { className: "flex flex-col gap-4" },
+    e.createElement(
+      "div",
+      { className: "flex flex-col gap-3 no-print" },
+      e.createElement(
+        "div",
+        { className: "flex gap-2" },
+        e.createElement(
+          "div",
+          { className: "flex flex-col gap-1 flex-1 min-w-0" },
+          e.createElement("label", { className: "text-xs text-slate-500" }, "קבוצה"),
+          e.createElement(
+            "select",
+            {
+              value: groupId,
+              onChange: (ev) => (setGroupId(ev.target.value), setDate(lastDateOf(ev.target.value))),
+              className: `${input} text-right`,
+            },
+            groups.map((g) => e.createElement("option", { key: g.id, value: g.id }, g.name)),
+          ),
+        ),
+        e.createElement(
+          "div",
+          { className: "flex flex-col gap-1" },
+          e.createElement("label", { className: "text-xs text-slate-500" }, "תאריך"),
+          e.createElement("input", {
+            type: "date",
+            value: date,
+            max: today,
+            onChange: (ev) => ev.target.value && setDate(ev.target.value),
+            dir: "ltr",
+            className: input,
+          }),
+        ),
+      ),
+      recent.length > 0 &&
+        e.createElement(
+          "div",
+          { className: "flex gap-1.5 flex-wrap" },
+          recent.map((d) =>
+            e.createElement(
+              "button",
+              {
+                key: d,
+                onClick: () => setDate(d),
+                "aria-pressed": date === d,
+                className: `min-h-[36px] px-3 rounded-lg text-sm font-semibold ${date === d ? "bg-blue-900 text-white" : "bg-white border border-slate-200 text-slate-700"}`,
+              },
+              ptShort(d),
+            ),
+          ),
+        ),
+      e.createElement(ReportActionBar, { doc }),
+      e.createElement(
+        "button",
+        {
+          onClick: share,
+          className: "w-full bg-white border border-emerald-500 text-emerald-700 text-sm font-semibold rounded-xl py-2.5",
+        },
+        copied ? "הטקסט הועתק" : "שיתוף בוואטסאפ",
+      ),
+    ),
+    e.createElement(
+      "h3",
+      { className: "font-bold text-blue-950 text-sm" },
+      `${gName} · יום ${dayName}, ${date ? formatHeDate(date) : ""}`,
+    ),
+    canc
+      ? e.createElement(
+          "p",
+          { className: "text-center text-sm text-amber-700 bg-amber-50 rounded-xl py-6" },
+          `האימון בוטל${cancellationLabel(canc) ? `: ${cancellationLabel(canc)}` : ""}`,
+        )
+      : recs.length === 0
+        ? e.createElement("p", { className: "text-center text-sm text-slate-400 py-8" }, "לא נרשמה נוכחות לאימון הזה")
+        : e.createElement(
+            e.Fragment,
+            null,
+            e.createElement(
+              "div",
+              { className: "grid grid-cols-3 gap-2" },
+              [
+                ["הגיעו", here.length, "text-emerald-700"],
+                ["לא הגיעו", away.length, away.length ? "text-red-700" : "text-slate-500"],
+                ["נוכחות", pct === null ? "–" : `${pct}%`, "text-blue-950"],
+              ].map(([l, v, c]) =>
+                e.createElement(
+                  "div",
+                  { key: l, className: "bg-white rounded-xl border border-slate-200 py-3 text-center" },
+                  e.createElement("p", { className: `text-2xl font-bold ${c}` }, v),
+                  e.createElement("p", { className: "text-xs text-slate-500" }, l),
+                ),
+              ),
+            ),
+            section("הגיעו", here, "text-emerald-700"),
+            section("לא הגיעו", away, "text-red-700"),
+            section("היעדרות מוצדקת", exc, "text-slate-600"),
+            section("לא סומנו", none, "text-amber-700"),
+            markers.length > 0 &&
+              e.createElement("p", { className: "text-xs text-slate-500" }, `סימן/ה נוכחות: ${markers.join(", ")}`),
+          ),
+  );
+}
+function ReportsScreen({ groups, users, players, attendance, cancellations, dailyAttendance, readOnly: RO, initialPick }) {
   // 27.9: שש לשוניות בשורה גלולה — ארבע מהן הסתתרו מחוץ למסך. עכשיו שתי קבוצות של שלוש.
   let [pick, setPick] = b(initialPick || null),
     [tab, setTab] = b(initialPick ? "player" : "matrix"),
     sets = {
       groups: { label: "קבוצות", tabs: [
+        { key: "daily", label: "דוח יומי" },
         { key: "matrix", label: "נוכחות חודשית" },
         { key: "compare", label: "השוואת קבוצות" },
         { key: "fillrate", label: "מילוי מאמנים" },
@@ -2759,7 +2978,7 @@ function ReportsScreen({ groups, users, players, attendance, cancellations, read
     ),
     e.createElement(
       "div",
-      { className: "grid grid-cols-3 gap-1.5 no-print" },
+      { className: `grid ${tabs.length === 4 ? "grid-cols-2" : "grid-cols-3"} gap-1.5 no-print` },
       tabs.map((t) =>
         e.createElement(
           "button",
@@ -2773,6 +2992,8 @@ function ReportsScreen({ groups, users, players, attendance, cancellations, read
         ),
       ),
     ),
+    tab === "daily" &&
+      e.createElement(ReportDailyGroup, { groups, users, players, attendance: dailyAttendance || attendance, cancellations }),
     tab === "matrix" && e.createElement(ReportAttendanceMatrix, { groups, players, attendance }),
     tab === "player" && e.createElement(ReportPlayer, { players, groups, attendance, pick }),
     tab === "fillrate" &&
