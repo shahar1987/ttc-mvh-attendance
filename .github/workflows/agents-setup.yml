@@ -141,6 +141,8 @@ jobs:
             > /tmp/secrets.json
           npx wrangler secret bulk /tmp/secrets.json
           rm /tmp/secrets.json
+          # 1.12.2026: הכל על קלוד — אם אין מפתח Gemini ב-GitHub, מוחקים גם את העותק בשרת (בטוח להריץ שוב ושוב)
+          if [ -z "$GEMINI_API_KEY" ]; then echo y | npx wrangler secret delete GEMINI_API_KEY || true; fi
 
       # לא רק "עונה": גם הכתובת של וואטסאפ דוחה הודעה בלי חתימה (401), וגם מקבלת הודעה חתומה ממספר זר (200, בלי לענות לאף אחד)
       - name: Check the bot is alive
