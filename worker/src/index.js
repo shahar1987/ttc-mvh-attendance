@@ -26,7 +26,7 @@ import { SOLAR_TOOL_DEFS, makeSolarTools, solarRoute, solarRun, solarUrl, solarW
 const MODELS = ["gemini-flash-lite-latest", "gemini-flash-latest", "gemini-3.8-flash"];
 // טקסט פשוט בלי כלים (בוקר טוב למאמנים, הבדיקה הלילית) — המודל הזול קודם. השיחות עם הבעלים נשארות על הרגיל (החלטת הבעלים 12.10)
 const LITE = "gemini-flash-lite-latest";
-const REQUIRED = ["WHATSAPP_TOKEN", "WHATSAPP_PHONE_ID", "OWNER_PHONE", "META_APP_SECRET", "WEBHOOK_VERIFY_TOKEN", "GEMINI_API_KEY", "FIREBASE_SERVICE_ACCOUNT"];
+const REQUIRED = ["WHATSAPP_TOKEN", "WHATSAPP_PHONE_ID", "OWNER_PHONE", "META_APP_SECRET", "WEBHOOK_VERIFY_TOKEN", "FIREBASE_SERVICE_ACCOUNT"];
 const CHUNK = 4000; // מגבלת אורך הודעת וואטסאפ
 const DEADLINE_MS = 22000; // (בבדיקות: env.DEADLINE_MS) לפני ה-30 שניות של Cloudflare, עם מרווח לשליחת הודעת השגיאה
 const QUEUE_DEADLINE_MS = 120000; // בתור (env.MESSAGES) אין מגבלת 30 שניות — עדיין מתחת ל-3 הדקות של התראת ה-🔇
@@ -468,6 +468,8 @@ async function gemini(env, body, trace = [], first) {
 }
 
 async function geminiOnly(env, body, trace = [], first = env.GEMINI_MODEL) {
+  // 1.12.2026: הבעלים ביקש שהכל ירוץ על קלוד. בלי מפתח Gemini — לא פונים לגוגל בכלל (תמלול עובר ישר ל-Whisper)
+  if (!env.GEMINI_API_KEY) throw new Error("Gemini כבוי");
   let lastErr;
   let models = [...new Set([first, ...MODELS].filter(Boolean))];
   // 503/500 = עומס רגעי אצל גוגל (2026-10-12 08:30: שני המודלים הראשונים 429 מכסה, והשלישי 503 — הבעלים קיבל "503, נסה שוב").

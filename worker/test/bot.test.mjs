@@ -1134,9 +1134,9 @@ const h7 = await worker.fetch(new Request("https://x/health"), env, {});
 assert.equal(h7.status, 503);
 assert.deepEqual(await h7.json(), { ok: false, missing: [], firestore: false, claudeFallback: false });
 globalThis.firestoreDown = false;
-const h7b = await worker.fetch(new Request("https://x/health"), { ...env, GEMINI_API_KEY: "" }, {});
+const h7b = await worker.fetch(new Request("https://x/health"), { ...env, WHATSAPP_TOKEN: "" }, {});
 assert.equal(h7b.status, 503, "סוד חסר → 503");
-assert.deepEqual((await h7b.json()).missing, ["GEMINI_API_KEY"]);
+assert.deepEqual((await h7b.json()).missing, ["WHATSAPP_TOKEN"]);
 
 // 17. outbox מהסוכנים: נשלח לבעלים, יוצא מהתור רק מה שנשלח, ונכנס ל-outbox (מפה) להקשר
 {
