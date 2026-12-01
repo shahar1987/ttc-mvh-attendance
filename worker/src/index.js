@@ -259,7 +259,8 @@ async function handle(m, env) {
     if (dup) return;
     // 🎙️ הודעות קוליות שחיכו לתשובה שלו — יוצאות עכשיו, כשהחלון פתוח. מילה קצרה ("שלח", "כן") רק מביאה את הקול
     const voiced = await flushVoice(store, wa, bot.pendingVoice).catch(() => 0);
-    if (voiced && String(incomingText(m) || "").trim().length <= 15 && !m.type.startsWith("interactive") && m.type === "text") return;
+    // כשיש כרטיס שמחכה ל"כן" — ההודעה ממשיכה כרגיל, כדי שאישור קצר לא ייבלע בשליחת הקול
+    if (voiced && !awaitingYes(bot.pending) && String(incomingText(m) || "").trim().length <= 15 && !m.type.startsWith("interactive") && m.type === "text") return;
 
     at("קבלת ההודעה");
     await typing(wa, m.id).catch(() => {});
@@ -658,12 +659,22 @@ export async function flushVoice(store, wa, ids) {
   if (!Array.isArray(ids) || !ids.length) return 0;
   await store.merge("agentReports/bot", { pendingVoice: [] });
   let sent = 0;
+  const retry = []; // נכשל באמצע (למשל העלאה ל-Meta) — חוזר לרשימה ויוצא בהודעה הבאה, לא נעלם בשקט
   for (const id of ids) {
-    const doc = await store.get(`agentReports/voice_${id}`).catch(() => null);
-    if (!doc?.b64) continue;
-    const how = await sendVoice(wa, { lastOwnerMsgAt: new Date().toISOString(), b64: doc.b64, mime: doc.mime });
-    await store.merge(`agentReports/voice_${id}`, { b64: DELETE, how, sentAt: new Date().toISOString() });
-    if (how === "voice") sent++;
+    try {
+      const doc = await store.get(`agentReports/voice_${id}`).catch(() => null);
+      if (!doc?.b64) continue;
+      const how = await sendVoice(wa, { lastOwnerMsgAt: new Date().toISOString(), b64: doc.b64, mime: doc.mime });
+      await store.merge(`agentReports/voice_${id}`, { b64: DELETE, how, sentAt: new Date().toISOString() });
+      if (how === "voice") sent++;
+    } catch {
+      retry.push(id);
+    }
+  }
+  if (retry.length) {
+    const add = (cur) => ({ pendingVoice: [...new Set([...(Array.isArray(cur?.pendingVoice) ? cur.pendingVoice : []), ...retry])].slice(-5) });
+    if (store.update) await store.update("agentReports/bot", add).catch(() => {});
+    else await store.merge("agentReports/bot", add(await store.get("agentReports/bot")));
   }
   return sent;
 }
