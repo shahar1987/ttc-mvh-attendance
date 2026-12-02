@@ -38,7 +38,17 @@ if (import.meta.url === pathToFileURL(process.argv[1]).href) {
   const { randomUUID } = await import("node:crypto");
   const dir = mkdtempSync(join(tmpdir(), "voice-"));
   writeFileSync(join(dir, "say.txt"), say);
-  execFileSync("edge-tts", ["--voice", "he-IL-HilaNeural", "--file", join(dir, "say.txt"), "--write-media", join(dir, "say.mp3")], { stdio: "ignore" });
+  // שירות הקול של מיקרוסופט נופל לפעמים לרגע (2.12) — עד 3 ניסיונות. stderr של edge-tts לא מכיל את הטקסט.
+  for (let attempt = 1; ; attempt++) {
+    try {
+      execFileSync("edge-tts", ["--voice", "he-IL-HilaNeural", "--file", join(dir, "say.txt"), "--write-media", join(dir, "say.mp3")], { stdio: ["ignore", "ignore", "inherit"] });
+      break;
+    } catch (e) {
+      if (attempt >= 3) throw e;
+      console.log(`edge-tts failed (attempt ${attempt}), retrying`);
+      await new Promise((r) => setTimeout(r, 15_000 * attempt));
+    }
+  }
   // וואטסאפ מציג הודעה קולית רק ל-ogg/opus מונו
   execFileSync("ffmpeg", ["-loglevel", "error", "-i", join(dir, "say.mp3"), "-ac", "1", "-c:a", "libopus", "-b:a", "24k", join(dir, "say.ogg")]);
   const bytes = readFileSync(join(dir, "say.ogg"));
