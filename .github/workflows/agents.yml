@@ -180,6 +180,8 @@ jobs:
         id: supervisor
         if: contains(steps.pick.outputs.run, ',supervisor,')
         working-directory: agents
+        env:
+          WA_SENDER_TOKEN: ${{ secrets.WA_SENDER_TOKEN }}
         run: node supervisor.mjs
 
       # לא מתריעים על כישלון בבדיקת ה-10 דקות — אחרת ייווצרו עשרות התראות ביום
