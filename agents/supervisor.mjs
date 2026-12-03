@@ -50,6 +50,21 @@ if (waReady) {
   else if (j.quality_rating === "RED") problems.push("דירוג האיכות של מספר המועדון בוואטסאפ ירד לאדום — יותר מדי אנשים חוסמים");
 }
 
+// 3ב. שולח ההודעות מהמספר של הבעלים (wa-sender, מכשיר מקושר): 3.12 שולה שלחה אותו לבדוק בטלפון, כי אף אחד לא בדק.
+//     שתי ריצות אחרונות שנכשלו = כנראה נותק. המצב נשמר ב-bot.waSender ושולה עונה ממנו.
+if (process.env.WA_SENDER_TOKEN) {
+  const r = await fetch("https://api.github.com/repos/shahar1987/wa-sender/actions/runs?per_page=10&status=completed", {
+    headers: { authorization: `Bearer ${process.env.WA_SENDER_TOKEN}`, accept: "application/vnd.github+json", "user-agent": "ttc-supervisor" },
+  }).catch(() => null);
+  const runs = r?.ok ? ((await r.json()).workflow_runs || []).filter((x) => x.conclusion !== "cancelled") : null;
+  if (runs?.length) {
+    const lastOk = runs.find((x) => x.conclusion === "success")?.updated_at || bot.waSender?.lastOk || null;
+    const down = runs.slice(0, 2).length === 2 && runs.slice(0, 2).every((x) => x.conclusion === "failure");
+    if (down) problems.push("שולח ההודעות מהמספר שלך (wa-sender) נכשל פעמיים ברצף — כנראה התנתק ממכשירים מקושרים וצריך לחבר מחדש");
+    await reports.doc("bot").set({ waSender: { ok: !down, checkedAt: new Date().toISOString(), lastOk } }, { merge: true });
+  }
+}
+
 // 4. אבטחה: טלפונים או מפתחות חדשים בריפו הציבורי
 const grep = (re, exclude = "") => {
   try {
