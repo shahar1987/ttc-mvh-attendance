@@ -158,6 +158,21 @@ const at = new Date("2026-11-08T05:10:00Z");
   assert.equal((await solarRoute(new Request("https://x.dev/solar/callback?code=1&external_id=bad"), {}, store, null)).status, 403);
   assert.equal(store.docs["agentReports/solar"].refreshToken, undefined);
 }
+// Shelly: רק עם SHELLY_KEY, ורק ייצור של היום
+{
+  const now = new Date();
+  const store = fakeStore({ today: { day: isoDay(now), kwh: 12.34, at: now.toISOString() }, refreshToken: "TOKEN-SECRET" });
+  const ask = (k, env = { SHELLY_KEY: "good" }) => solarRoute(new Request(`https://x.dev/solar/shelly?k=${k}`), env, store, null);
+  assert.equal((await ask("bad")).status, 403);
+  assert.equal((await ask("good", {})).status, 403, "בלי סוד מוגדר אין גישה");
+  const r = await ask("good");
+  const body = await r.text();
+  assert.equal(JSON.parse(body).kwh, 12.3);
+  assert.ok(!body.includes("TOKEN-SECRET"));
+  const old = fakeStore({ today: { day: "2020-01-01", kwh: 9 } });
+  assert.equal(JSON.parse(await (await solarRoute(new Request("https://x.dev/solar/shelly?k=good"), { SHELLY_KEY: "good" }, old, null)).text()).kwh, 0, "אתמול לא נספר כהיום");
+  console.log("solar shelly ok");
+}
 // חיבור מלא: טופס → הפניה ל-SolarEdge → callback → backfill ודוח ראשון
 {
   const store = fakeStore({});

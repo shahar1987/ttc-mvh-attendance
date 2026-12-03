@@ -406,6 +406,14 @@ export async function solarRoute(req, env, store, tell) {
     const nonce = randomHex(16);
     return secure(reportHtml(r, nonce), 200, {}, `default-src 'none'; script-src 'nonce-${nonce}'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`);
   }
+  // ייצור היום למכשיר Shelly בבית: מפתח קבוע בסוד SHELLY_KEY של Cloudflare, בלי קריאה נוספת ל-SolarEdge
+  if (url.pathname === "/solar/shelly") {
+    const k = url.searchParams.get("k") || "";
+    if (!env.SHELLY_KEY || !k || (await sha256(k)) !== (await sha256(env.SHELLY_KEY))) return new Response("forbidden", { status: 403 });
+    const t = ((await store.get(DOC)) || {}).today || {};
+    const today = t.day === isoDay(new Date());
+    return new Response(JSON.stringify({ kwh: today ? Math.round(t.kwh * 10) / 10 : 0, at: today ? t.at : "" }), { headers: { ...SECURITY, "content-type": "application/json", "cache-control": "no-store" } });
+  }
   if (url.pathname === "/solar/callback") {
     // המדריך של SolarEdge מחזיר state, ולקוחות בשטח מדווחים על external_id בלבד. בלי שניהם מקבלים רק כשיש חיבור פתוח
     const live = ((await store.get("agentReports/bot")) || {}).keys?.solar?.key;
