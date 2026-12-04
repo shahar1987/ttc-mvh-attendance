@@ -9,7 +9,7 @@ import { claude } from "./claude.js";
 import { TOOL_DEFS, makeTools, awaitingYes } from "./tools.js";
 import { oauthRoute } from "./google.js";
 import { META_TOOL_DEFS, makeMetaTools, metaRoute, publishDue, rulesPrompt, stalePost, metaLink, metaPermanentLink, mediaUrl } from "./meta.js";
-import { waConfig, sendText, typing, downloadMedia, notifyOwner, sendVoice, incomingText, tappedQuestion } from "../../agents/lib/whatsapp.mjs";
+import { waConfig, sendText, typing, downloadMedia, notifyOwner, sendVoice, sendImage, incomingText, tappedQuestion } from "../../agents/lib/whatsapp.mjs";
 import { shortLinks, remindCoaches, coachSummaries, readReceipts, staleFailures, flushPending, staffSend, noteInbound, morningGreetings, watchReads, parentMsgNag, trialCheck, absenceLinksNag } from "./reminders.js";
 import { INBOX_TOOL_DEFS, MEMORY_TOOL_DEFS, makeMemoryTools, makeInboxTools, inboxRoute, claudeRoute, EXTERNAL, staleInbox, staleTasks, planReply, queuePlanReply, queueTap, queueFile } from "./inbox.js";
 import { FILE_TAP, fileButtons, readFile } from "./files.js";
@@ -671,9 +671,11 @@ export async function flushVoice(store, wa, ids) {
     try {
       const doc = await store.get(`agentReports/voice_${id}`).catch(() => null);
       if (!doc?.b64) continue;
-      const how = await sendVoice(wa, { lastOwnerMsgAt: new Date().toISOString(), b64: doc.b64, mime: doc.mime });
-      await store.merge(`agentReports/voice_${id}`, { b64: DELETE, how, sentAt: new Date().toISOString() });
-      if (how === "voice") sent++;
+      const now = new Date().toISOString();
+      // אותה רשימה מחזיקה גם עיצובים שחיכו לחלון (inbox.js, kind "image")
+      const how = doc.kind === "image" ? await sendImage(wa, { lastOwnerMsgAt: now, b64: doc.b64, mime: doc.mime, caption: doc.caption, buttons: doc.buttons }) : await sendVoice(wa, { lastOwnerMsgAt: now, b64: doc.b64, mime: doc.mime });
+      await store.merge(`agentReports/voice_${id}`, { b64: DELETE, how, sentAt: now });
+      if (how === "voice" || how === "image") sent++;
     } catch {
       retry.push(id);
     }

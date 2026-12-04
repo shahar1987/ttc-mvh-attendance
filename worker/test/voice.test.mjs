@@ -31,3 +31,22 @@ assert.deepEqual(docs["agentReports/bot"].pendingVoice, ["b"]);
 assert.equal(docs["agentReports/voice_c"].how, "voice");
 assert.ok(docs["agentReports/voice_b"].b64);
 console.log("voice ok");
+
+// 🖼️ עיצוב שחיכה לחלון יוצא כתמונה עם הכפתורים (inbox.js שומר kind "image")
+{
+  const sent = [];
+  globalThis.fetch = async (url, init) => {
+    if (!String(url).endsWith("/media")) sent.push(JSON.parse(init.body));
+    return new Response(JSON.stringify(String(url).endsWith("/media") ? { id: "m3" } : { messages: [{ id: "w3" }] }), { status: 200 });
+  };
+  docs["agentReports/voice_img1"] = { kind: "image", b64: Buffer.from("png").toString("base64"), mime: "image/jpeg", caption: "סטורי ראשון 17:00", buttons: [{ id: "פרסום 5", title: "לפרסם" }] };
+  docs["agentReports/voice_img2"] = { kind: "image", b64: Buffer.from("png").toString("base64"), mime: "image/jpeg", caption: "בלי כפתורים" };
+  assert.equal(await flushVoice(store, wa, ["img1", "img2"]), 2);
+  assert.equal(sent[0].type, "interactive");
+  assert.equal(sent[0].interactive.header.image.id, "m3");
+  assert.equal(sent[0].interactive.action.buttons[0].reply.id, "פרסום 5");
+  assert.equal(sent[1].type, "image");
+  assert.equal(sent[1].image.caption, "בלי כפתורים");
+  assert.equal(docs["agentReports/voice_img1"].how, "image");
+  console.log("image ok");
+}

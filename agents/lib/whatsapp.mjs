@@ -142,6 +142,27 @@ export async function sendVoice(cfg, { lastOwnerMsgAt, b64, mime = "audio/ogg" }
   return "voice";
 }
 
+// 🖼️ תמונה לבעלים (עיצוב פוסט לאישור, 4.12: "אני רוצה לראות את העיצוב של הפוסט בעיניים"): מעלה ל-Meta ושולחת
+// עם כיתוב, ועם כפתורים כשיש (הודעת כפתורים עם תמונה בראש). רק בחלון 24 השעות, כמו הקול: מחוץ לו "closed".
+export async function sendImage(cfg, { lastOwnerMsgAt, b64, mime = "image/jpeg", caption = "", buttons }) {
+  if (!cfg || !cfg.owner) return "skipped: WhatsApp not configured";
+  const open = lastOwnerMsgAt && Date.now() - new Date(lastOwnerMsgAt).getTime() < 23 * 3600 * 1000;
+  if (!open) return "closed";
+  const form = new FormData();
+  form.append("messaging_product", "whatsapp");
+  form.append("type", mime);
+  form.append("file", new Blob([Buffer.from(b64, "base64")], { type: mime }), mime === "image/png" ? "design.png" : "design.jpg");
+  const res = await fetch(`${GRAPH}/${cfg.phoneId}/media`, { method: "POST", headers: { Authorization: `Bearer ${cfg.token}` }, body: form });
+  const json = await res.json().catch(() => ({}));
+  if (!res.ok || !json.id) throw new Error(`WhatsApp media upload ${res.status}: ${json.error?.message || "no id"}`);
+  const text = String(caption).slice(0, 1024);
+  if (buttons?.length) {
+    const action = { buttons: buttons.slice(0, 3).map((b) => ({ type: "reply", reply: { id: String(b.id).slice(0, 256), title: String(b.title).slice(0, 20) } })) };
+    await post(cfg, { to: cfg.owner, type: "interactive", interactive: { type: "button", header: { type: "image", image: { id: json.id } }, body: { text: text || "עיצוב לאישור" }, action } });
+  } else await post(cfg, { to: cfg.owner, type: "image", image: { id: json.id, caption: text } });
+  return "image";
+}
+
 // "נקרא" + "מקלידה…" על ההודעה שהתקבלה. החיווי נעלם כשנשלחת תשובה או אחרי 25 שניות.
 export function typing(cfg, messageId) {
   return post(cfg, { status: "read", message_id: messageId, typing_indicator: { type: "text" } });

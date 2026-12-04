@@ -2,7 +2,7 @@
 // או כל משימה אחרת) נרשם כמסמך agentReports/ask_<id>. רוטינה של קלוד (פעם בשעה) מושכת את הבקשות הפתוחות
 // ב-GET /inbox, עונה ב-POST /inbox, והתשובה נשלחת לבעלים בוואטסאפ.
 // המפתח עצמו שמור רק ברוטינה; כאן (ריפו ציבורי) רק ה-SHA-256 שלו.
-import { notifyOwner } from "../../agents/lib/whatsapp.mjs";
+import { notifyOwner, sendImage } from "../../agents/lib/whatsapp.mjs";
 import { issueKey, checkKey, dropKey } from "./google.js";
 import { outboxMap } from "./queue.js";
 import { APPROVAL, approvedShown, confirmed, ownerWrote } from "./tools.js";
@@ -145,7 +145,7 @@ export async function inboxRoute(req, env, store, wa) {
   }
   // כל בקשה במסמך משלה (agentReports/ask_<id>), כדי ששתי כתיבות במקביל לא ידרסו זו את זו
   if (req.method === "GET") return Response.json((await store.where("agentReports", "inboxStatus", "open")).map(({ id, at, request, said }) => ({ id: id.slice(4), at, request: said ? `${request}\n\n[מה שהבעלים אמר, במילים שלו:\n${said}]` : request, status: "open" })).sort((a, b) => a.at.localeCompare(b.at)));
-  const { id, answer, notify, buttons, reply_to, task_result, ok, note } = await req.json();
+  const { id, answer, notify, buttons, reply_to, task_result, ok, note, image, mime } = await req.json();
   // ✅ תוצאה ממשימה: מה שהובטח ללחיצה הזאת בוצע או נכשל. הצלחה שקטה, כי המשימה כבר עדכנה על הכרטיס
   if (task_result) {
     const waiting = (await store.where("agentReports", "tap", String(task_result))).filter((r) => ["open", "waiting"].includes(r.inboxStatus));
@@ -156,6 +156,23 @@ export async function inboxRoute(req, env, store, wa) {
       await notifyOwner(wa, { lastOwnerMsgAt: bot.lastOwnerMsgAt, text, template: "agent_alert", templateParam: text });
     }
     return Response.json({ ok: true, closed: waiting.length });
+  }
+  // 🖼️ עיצוב לאישור: התמונה עצמה בוואטסאפ, עם הכיתוב והכפתורים. חלון סגור — תבנית קצרה, והתמונה יוצאת כשהוא עונה (flushVoice)
+  if (notify && image && !id) {
+    const b64 = String(image);
+    if (b64.length > 900000) return Response.json({ ok: false, error: "image too large (max ~650KB, send a 1080px JPEG)" }, { status: 413 });
+    const type = mime === "image/png" ? "image/png" : "image/jpeg";
+    const caption = String(notify).slice(0, 1024);
+    const card = Array.isArray(buttons) ? buttons.slice(0, 3) : undefined;
+    const key = `img${Date.now().toString(36)}`;
+    const how = await sendImage(wa, { lastOwnerMsgAt: bot.lastOwnerMsgAt, b64, mime: type, caption, buttons: card });
+    const at = new Date().toISOString();
+    if (how === "closed") {
+      await store.merge(`agentReports/voice_${key}`, { kind: "image", b64, mime: type, caption, buttons: card || null, at });
+      await store.update("agentReports/bot", (cur) => ({ pendingVoice: [...new Set([...(Array.isArray(cur.pendingVoice) ? cur.pendingVoice : []), key])].slice(-12) }));
+      await notifyOwner(wa, { lastOwnerMsgAt: bot.lastOwnerMsgAt, text: caption, template: "agent_alert", templateParam: "🖼️ יש לך עיצוב של פוסט לאישור. תענה כל מילה ואשלח לך את התמונה" });
+    } else await recordCard(store, { text: caption, buttons: card }).catch(() => {});
+    return Response.json({ ok: true, how });
   }
   // 📣 הודעה יזומה מקלוד לבעלים (בריף בוקר, קמפיין). מחוץ לחלון 24 השעות יוצאת כתבנית, והטקסט המלא נשאר ב-outbox
   if (notify && !id) {
