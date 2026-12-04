@@ -182,3 +182,16 @@ console.log("fixes ok");
   assert.match(dashboardHtml({ ...insights, series: { fbFollows } }, null, N), /\+7 \/ 5 ✅/);
 }
 console.log("campaign ok");
+
+// 🗣️ השבוע במילים פשוטות (4.12)
+{
+  const { plainLine } = await import("../src/dashboard.js");
+  assert.equal(plainLine({ name: "פוסטים שעלו", now: 1, before: 9 }), "פוסטים שעלו: השבוע אחד, בשבוע שעבר 9. ירידה, פי 9 פחות.");
+  assert.equal(plainLine({ name: "חשיפה באינסטגרם", now: 105, before: 254 }), "חשיפה באינסטגרם: השבוע 105, בשבוע שעבר 254. ירידה, פי 2.4 פחות.");
+  assert.equal(plainLine({ name: "עוקבים חדשים בפייסבוק", now: 0, before: 0 }), "עוקבים חדשים בפייסבוק: השבוע 0, בשבוע שעבר 0. אותו דבר.");
+  assert.equal(plainLine({ name: "לייקים", now: 0, before: 2 }), "לייקים: השבוע 0, בשבוע שעבר 2. ירד לאפס.");
+  assert.equal(plainLine({ name: "עוקבים", now: 1, before: 0 }), "עוקבים: השבוע אחד, בשבוע שעבר 0. עלייה, לא היה בכלל בשבוע שעבר.");
+  assert.equal(plainLine({ name: "x", now: 12, before: 10 }), "x: השבוע 12, בשבוע שעבר 10. עלייה, 20% יותר.");
+  assert.equal(plainLine({ name: "x", now: null, before: 3 }), null);
+  console.log("plain ok");
+}

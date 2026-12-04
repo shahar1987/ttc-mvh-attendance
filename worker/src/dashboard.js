@@ -305,6 +305,32 @@ function compareHtml(insights, now) {
   }).join("");
 }
 
+// 🗣️ במילים פשוטות (4.12, שלום: "הנתונים לא מוצגים לי כמו שצריך"; הוא לא קורא גרפים): משפט לכל מדד, השבוע מול שבוע שעבר.
+// ומעל הכל: כשכמעט לא פורסם, אומרים את זה במפורש — זו הסיבה לירידה, לא המספרים עצמם.
+const n0 = (v) => (v === 1 ? "אחד" : fmt(v));
+export function plainLine({ name, now, before }) {
+  if (now == null || before == null) return null;
+  const head = `${name}: השבוע ${n0(now)}, בשבוע שעבר ${n0(before)}.`;
+  if (now === before) return `${head} אותו דבר.`;
+  const up = now > before;
+  if (!before) return `${head} עלייה, לא היה בכלל בשבוע שעבר.`;
+  if (!now) return `${head} ירד לאפס.`;
+  const r = up ? now / before : before / now;
+  const size = r >= 2 ? `פי ${r >= 10 ? Math.round(r) : Math.round(r * 10) / 10} ${up ? "יותר" : "פחות"}` : `${Math.round(Math.abs(now - before) / before * 100)}% ${up ? "יותר" : "פחות"}`;
+  return `${head} ${up ? "עלייה" : "ירידה"}, ${size}.`;
+}
+export function plainHtml(insights, now = new Date()) {
+  const rows = compare(insights, PERIODS[0], now);
+  const lines = rows.map(plainLine).filter(Boolean);
+  if (!lines.length) return "";
+  const posts = rows[0];
+  const stalled = posts.now != null && posts.before != null && (posts.now === 0 || (posts.before >= 4 && posts.now * 2 < posts.before));
+  const warn = stalled
+    ? `<div class="alert" role="alert"><div class="ico">!</div><div><h3>השבוע כמעט לא פורסם</h3><p>עלו ${n0(posts.now)} פוסטים לעומת ${n0(posts.before)} בשבוע שעבר. זו הסיבה העיקרית שהחשיפה והלייקים ירדו. כל פוסט חדש מגיע אליך קודם כתמונה בוואטסאפ, ועולה רק אחרי "לפרסם".</p></div></div>`
+    : "";
+  return `${warn}<section><div class="sec-h"><h2>השבוע במילים פשוטות</h2></div><div class="panel plain"><ul>${lines.map((l) => `<li>${esc(l)}</li>`).join("")}</ul></div></section>`;
+}
+
 // 📈 מגמה שנתית: 12 חודשים, סכום לכל חודש. החודש הנוכחי חלקי — המגמה נמדדת בממוצע יומי, כדי שחודש חלקי לא ייראה כירידה.
 const MONTHS = ["ינו", "פבר", "מרץ", "אפר", "מאי", "יונ", "יול", "אוג", "ספט", "אוק", "נוב", "דצמ"];
 const ilMonth = (iso) => new Date(iso).toLocaleDateString("en-CA", { timeZone: TZ }).slice(0, 7); // חודש לפי שעון ישראל
@@ -413,6 +439,7 @@ ${kpi("פוסטים השבוע", week.length, `פייסבוק ${week.filter((p) 
 ${kpi("חשיפה ממוצעת בפייסבוק", fmt(avg(withReach(fb).map((p) => p.reach))), reachNote(fb, g.fbReach))}
 ${kpi("חשיפה ממוצעת באינסטגרם", fmt(avg(withReach(ig).map((p) => p.reach))), reachNote(ig, g.igReach))}
 </div></section>
+${plainHtml(insights, now)}
 ${goalHtml(insights, now)}
 <section><div class="sec-h"><h2>איך אנחנו לעומת קודם</h2></div><div class="cmps">${compareHtml(insights, now)}</div></section>
 <section><div class="sec-h"><h2>מגמה שנתית</h2><span class="meta">12 החודשים האחרונים</span></div><div class="cmps">${trendHtml(insights, now)}</div></section>
@@ -439,7 +466,7 @@ h1,h2,h3{font-family:Heebo,system-ui,sans-serif;margin:0}
 main .wrap{display:flex;flex-direction:column;gap:28px;padding-block:26px 30px}section{display:flex;flex-direction:column;gap:12px;min-width:0}
 .sec-h{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:baseline;gap:10px}.sec-h h2{font-size:21px;display:flex;align-items:center;gap:10px}.sec-h h2:before{content:"";width:6px;height:20px;border-radius:2px;background:var(--lime)}.meta{font-size:13px;color:var(--ink-3)}
 .panel{background:var(--panel);border:1px solid var(--line);border-radius:14px;min-width:0}
-.alert{display:flex;gap:14px;padding:16px 18px;border-radius:14px;background:var(--bad-bg);border-inline-start:6px solid var(--bad)}.alert .ico{flex:none;width:36px;height:36px;border-radius:50%;background:var(--bad);color:var(--bad-bg);display:grid;place-items:center;font:900 20px Heebo}.alert h3{color:var(--bad);font-size:18px}.alert p{margin:4px 0 0}
+.plain ul{margin:0;padding-inline-start:20px;display:grid;gap:10px;font-size:17px;line-height:1.5}.alert{display:flex;gap:14px;padding:16px 18px;border-radius:14px;background:var(--bad-bg);border-inline-start:6px solid var(--bad)}.alert .ico{flex:none;width:36px;height:36px;border-radius:50%;background:var(--bad);color:var(--bad-bg);display:grid;place-items:center;font:900 20px Heebo}.alert h3{color:var(--bad);font-size:18px}.alert p{margin:4px 0 0}
 .ok-line{font-size:14px;color:var(--ink-3);display:flex;gap:10px;align-items:center}
 .kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px}.kpi{padding:16px;display:flex;flex-direction:column;gap:4px}.kpi .lbl{font-size:14px;font-weight:600;color:var(--ink-2)}.kpi .val{font:900 34px/1.1 Heebo,sans-serif;font-variant-numeric:tabular-nums}.kpi .note{font-size:13px;color:var(--ink-3)}
 .chip{display:inline-flex;align-items:center;gap:5px;font-weight:700;font-size:12.5px;padding:3px 10px;border-radius:999px;white-space:nowrap}.chip:before{content:"";width:7px;height:7px;border-radius:50%;background:currentColor}.ok{background:var(--ok-bg);color:var(--ok)}.warn{background:var(--warn-bg);color:var(--warn)}
