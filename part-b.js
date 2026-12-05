@@ -4723,6 +4723,7 @@ function Q() {
     // שגיאת האזנה לנוכחות: לא נותנים לסמן ולשמור על בסיס נתונים חסרים
     dataError = aError ? "לא ניתן לטעון את נתוני הנוכחות (" + (aError.code || aError.message || aError) + "). רענן את הדף לפני שמירה." : "",
     coreLoading = iLoading || cLoading || aLoading || xLoading,
+    booting = t === void 0 || (t && s === void 0) || (t && s && coreLoading),
     [m, o] = b("dashboard"),
     [attGroupId, setAttGroupId] = b(null),
     [pendingDate, setPendingDate] = b(null),
@@ -4847,27 +4848,18 @@ function Q() {
         () => N && N()
       );
     }, []),
-    t === void 0 || (t && s === void 0) || (t && s && coreLoading))
+    // מסך הפתיחה (#splash ב-index.html) מתנגן מהציור הראשון; כאן רק מסתירים אותו כשהטעינה נגמרת.
+    // בפתיחה קרה הוא נשאר עד 1.7 שניות מתחילת הטעינה, כדי שההגשה תגיע ללוגו.
+    j(() => {
+      let el = document.getElementById("splash");
+      if (!el) return;
+      if (booting) return void el.classList.remove("done");
+      let tm = setTimeout(() => el.classList.add("done"), Math.max(0, 1700 - performance.now()));
+      return () => clearTimeout(tm);
+    }, [booting]),
+    booting)
   )
-    return e.createElement(
-      "div",
-      {
-        dir: "rtl",
-        className:
-          "min-h-screen bg-blue-950 flex flex-col items-center justify-center gap-3",
-      },
-      e.createElement("img", {
-        src: "./logo.png",
-        alt: "",
-        className:
-          "w-16 h-16 rounded-2xl bg-white/95 p-2 shrink-0 animate-pulse",
-      }),
-      e.createElement(
-        "span",
-        { className: "text-blue-300 text-sm" },
-        "טוען…",
-      ),
-    );
+    return e.createElement("div", { className: "min-h-screen bg-blue-950" });
   if (!t) return e.createElement(tt, null);
   if (!s) {
     let N =
