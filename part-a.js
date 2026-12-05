@@ -4390,13 +4390,21 @@ function at({
         y(!1);
       }
     },
-    p = (v, k, $, D2, ref) =>
+    // "הוספת שחקן": אפשר לבחור ילד שכבר במועדון (קבוצה אחרת, למשל למחנה) — הטלפון ושם ההורה מתמלאים ממנו
+    clubKids = i ? [] : [...new Map((PL || []).filter((v) => v.isActive && !v.deleted && v.groupId !== o && (v.name || "").trim()).map((v) => [(v.name || "").trim(), v])).values()],
+    pickName = (v) => {
+      m(v);
+      let k = clubKids.find((x) => x.name.trim() === v.trim());
+      k && (h || u(k.parentName || ""), f || g(k.parentPhone || ""));
+    },
+    p = (v, k, $, D2, ref, list) =>
       e.createElement(
         "div",
         { className: "flex flex-col gap-1" },
         e.createElement("label", { className: "text-xs text-slate-500" }, v),
         e.createElement("input", {
           ref: ref || null,
+          list: list || void 0,
           value: k,
           onChange: (z) => $(z.target.value),
           dir: D2 || "rtl",
@@ -4496,7 +4504,13 @@ function at({
           i ? "עריכת פרטי שחקן" : TR ? "ילד בניסיון" : "הוספת שחקן",
         ),
       ),
-      p("שם השחקן", n, m, null, nameRef),
+      p("שם השחקן", n, i ? m : pickName, null, nameRef, i ? null : "club-kids"),
+      !i &&
+        e.createElement(
+          "datalist",
+          { id: "club-kids" },
+          clubKids.map((v) => e.createElement("option", { key: v.id, value: v.name.trim() })),
+        ),
       e.createElement(
         "label",
         { className: "flex items-center gap-2 text-sm text-slate-700 min-h-[44px] cursor-pointer" },

@@ -2,7 +2,7 @@
 // קבוצה שהתאמנה היום (groups.days), שהאימון שלה נגמר לפני חצי שעה לפחות, ואין לה אף רשומת נוכחות להיום:
 // הבוט שולח לכל מאמן שלה את התבנית coach_attendance_reminder עם קישור שפותח ישר את הקבוצה, והבעלים מקבל סיכום.
 // מאמן שהשליחה אליו נכשלה (למשל התבנית לא אושרה) — הבעלים מקבל עבורו קישור wa.me כמו פעם, ושולח בעצמו.
-import { addDays, israelToday, normalizePhone, isValidPhone, analyze } from "../../agents/lib/analysis.mjs";
+import { addDays, israelToday, normalizePhone, isValidPhone, analyze, withoutSilentGroups } from "../../agents/lib/analysis.mjs";
 import { waLink, notifyOwner, sendTemplate, sendText } from "../../agents/lib/whatsapp.mjs";
 import { renderTemplate } from "../../agents/templates.mjs";
 import { outboxMap } from "./queue.js";
@@ -371,7 +371,7 @@ export async function parentMsgNag(env, store, wa, now = new Date()) {
   if (!claimed) return "done today";
   // shortcut: קורא את כל הנוכחות פעם ביום; כשהעונה תגדל מאוד — שאילתת טווח תאריכים (8 שבועות אחורה)
   const [players, groups, users, attendance, cancellations, quiet] = await Promise.all([store.list("players"), store.list("groups"), store.list("users"), store.list("attendance"), store.list("cancellations"), quietIds(store)]);
-  const { pending, atRisk } = analyze({ players, groups, attendance, cancellations, today });
+  const { pending, atRisk } = analyze(withoutSilentGroups({ players, groups, attendance, cancellations, today }));
   // ⚠️ סכנת נשירה גבוהה (22.10, שולה: "שיוריד למאמנים התראות על נשירה, בשפה ברורה"): כל שחקן לכל היותר פעם בשבוע
   const riskSent = ((await store.get("agentReports/coaches")) || {}).riskSent || {};
   const riskBy = new Map();
