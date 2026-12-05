@@ -275,3 +275,10 @@ test("26.11: trial player gets the trial message once, the evening he was added"
   assert.equal(plan({ players: [players[0]], groups, attendance: [], cancellations: [] }, "2026-11-28").messages.length, 0);
   assert.deepEqual(parseMarks(`trial:${day}:g1:b`).map((m) => m.kind), ["trial"]);
 });
+
+test("silent group (isActive false, like the Hanukkah camp): no welcome, no absence message", () => {
+  const camp = { id: "camp", name: "מחנה", days: [0], isActive: false };
+  const players = [P("c", { groupId: "camp", joinDate: today }), P("c2", { groupId: "camp" })];
+  const attendance = [A("c2", prev, "Absent", "camp"), anchor(prev, "camp"), A("c2", today, "Absent", "camp"), anchor(today, "camp")];
+  assert.deepEqual(plan({ players, groups: [...groups, camp], attendance, cancellations: [] }, today).messages, []);
+});

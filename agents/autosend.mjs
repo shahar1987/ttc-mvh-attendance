@@ -12,7 +12,7 @@
 import { readFileSync, existsSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import { pathToFileURL } from "node:url";
-import { analyze, addDays, israelToday, hebrewDay, isAdultGroup, isValidPhone, normalizePhone, onlyHeldTrainings, skipAbsenceMsg, whenText } from "./lib/analysis.mjs";
+import { analyze, addDays, israelToday, hebrewDay, isAdultGroup, isValidPhone, normalizePhone, onlyHeldTrainings, withoutSilentGroups, skipAbsenceMsg, whenText } from "./lib/analysis.mjs";
 import { absenceTemplate, renderTemplate, CLUB } from "./templates.mjs";
 import { knownGender, playerGender } from "./lib/gender.mjs";
 
@@ -56,6 +56,7 @@ const rows = (o) => Object.entries(o || {}).map(([id, v]) => ({ id, ...v }));
 
 // data: {players, groups, attendance, cancellations} כמערכים. sent: מפתחות שכבר יצאו (יומן wa-sender).
 export function plan(data, today, sent = new Set()) {
+  data = withoutSilentGroups(data);
   const { players, groups } = data;
   const groupById = new Map(groups.map((g) => [g.id, g]));
   const messages = [], noPhone = [];

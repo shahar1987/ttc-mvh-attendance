@@ -173,6 +173,12 @@ export function onlyHeldTrainings(attendance, cancellations, today) {
   return attendance.filter((a) => !cancelled.has(key(a)) && (a.date >= today || held.has(key(a))));
 }
 
+// קבוצה שקטה (groups.isActive === false, כמו מחנה חנוכה): רק נוכחות באפליקציה, בלי שום הודעה אוטומטית (שלום, 5.12)
+export function withoutSilentGroups(data) {
+  const off = new Set(data.groups.filter((g) => g.isActive === false).map((g) => g.id));
+  return { ...data, groups: data.groups.filter((g) => !off.has(g.id)), players: data.players.filter((p) => !off.has(p.groupId)) };
+}
+
 export function analyze({ players, groups, attendance, cancellations, today }) {
   // היעדרות מוצדקת (excused) לא נספרת בכלל — כמו statAtt באפליקציה
   attendance = onlyHeldTrainings(attendance, cancellations, today).filter((a) => !a.excused);
