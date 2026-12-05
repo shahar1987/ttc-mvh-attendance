@@ -9,7 +9,7 @@
 // שחקן פעיל שנוסף באפליקציה ועוד אין לו שורה נכנס ללשונית הקבוצה שלו (הגיליון הוא הבקרה של המועדון).
 // שורה חדשה בגיליון עם שם וטלפון תקין נוצרת כשחקן באפליקציה (autosend שולח לו ברוכים הבאים). בלי טלפון השורה ממתינה:
 // ההרצה עלולה לתפוס שורה באמצע הקלדה, ושחקן שנוצר בלי טלפון לא יקבל הודעה לעולם.
-// גם שם, הורה, טלפון ותאריך הצטרפות מסונכרנים לשני הכיוונים (planFields), באותו עיקרון: כל צד מול הערך הקודם שלו.
+// שם, הורה, טלפון ותאריך הצטרפות (planFields): רק מהאפליקציה לגיליון. האפליקציה קובעת (5.12).
 // רץ מ-board-members.yml פעם בשעה. הריפו ציבורי: ליומן ההרצה מודפסים רק מספרים.
 //   FIREBASE_SERVICE_ACCOUNT=... node scripts/status_sheet.mjs   (אחרי `cd agents && npm ci`)
 import { createHash } from "node:crypto";
@@ -122,10 +122,8 @@ export function planFields(rows, players, last) {
       const s = f.read(r.fields[f.key]), a = (f.readApp || f.read)(p[f.app]);
       const was = last[r.id]?.[f.key];
       let v = { s, a };
-      if (was && s !== was.s) {
-        if (s !== a && f.ok(s, a)) { patches.set(r.id, { ...patches.get(r.id), [f.app]: s }); v = { s, a: s }; }
-        else if (s !== a) v = was;
-      } else if (was && a !== was.a) {
+      // 5.12: האפליקציה קובעת. שינוי ידני בשם/טלפון/תאריך בגיליון לא נכתב לאפליקציה, אלא מוחזר לערך שבאפליקציה
+      if (was && s !== a && (s !== was.s || a !== was.a)) {
         sheet.push({ cell: r.cells[f.key], value: f.show(a) });
         v = { s: a, a };
       }
