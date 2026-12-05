@@ -1,0 +1,26 @@
+name: Import group (manual)
+
+# פותח קבוצה עם שחקנים וביטולי אימונים מתוך הסוד IMPORT_GROUP_JSON (scripts/import_group.mjs). ביומן רק מספרים.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  import:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - name: Install dependencies
+        working-directory: agents
+        run: npm ci --no-audit --no-fund
+      - name: Import
+        env:
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+          IMPORT_GROUP_JSON: ${{ secrets.IMPORT_GROUP_JSON }}
+        run: node scripts/import_group.mjs
