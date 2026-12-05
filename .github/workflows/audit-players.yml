@@ -1,0 +1,20 @@
+name: Audit players (one-off)
+on:
+  push:
+    branches: [audit/players-dec5]
+permissions:
+  contents: read
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - working-directory: agents
+        run: npm ci --no-audit --no-fund
+      - env:
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+        run: node scripts/audit_players.mjs
