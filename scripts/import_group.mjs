@@ -3,9 +3,11 @@
 // IMPORT_GROUP_JSON = { group: {name, days, startTime, endTime, location, coachNames, isActive}, players: [{name, phone}],
 //                       cancellations: [{groupId, dates: ["YYYY-MM-DD"], reason, note}] }  — ביטול רק ביום שהקבוצה באמת מתאמנת בו
 //   FIREBASE_SERVICE_ACCOUNT=... IMPORT_GROUP_JSON=... node scripts/import_group.mjs   (אחרי `cd agents && npm ci`)
-import admin from "firebase-admin";
+import { createRequire } from "node:module";
 import { firestore, loadAll } from "../agents/lib/firebase.mjs";
 import { normalizePhone, israelToday } from "../agents/lib/analysis.mjs";
+
+const admin = createRequire(new URL("../agents/package.json", import.meta.url))("firebase-admin");
 
 const spec = JSON.parse(process.env.IMPORT_GROUP_JSON || "null");
 if (!spec?.group?.name || !Array.isArray(spec.players)) throw new Error("missing or invalid IMPORT_GROUP_JSON");
