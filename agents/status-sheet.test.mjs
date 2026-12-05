@@ -89,8 +89,9 @@ test("שדות: ריצה ראשונה רק מתעדת, בלי שינוי אין 
   assert.deepEqual([planFields([row()], fp(), base).app, planFields([row()], fp(), base).sheet], [[], []]);
 });
 
-test("שדות: שינוי בגיליון נכתב לאפליקציה, בפורמט שלה", () => {
-  assert.deepEqual(planFields([row({ phone: "052-7654321", name: "דנה כהן" })], fp(), base).app, [{ id: "a", patch: { name: "דנה כהן", parentPhone: "972527654321" } }]);
+test("שדות: שינוי בגיליון לא נכתב לאפליקציה, הגיליון חוזר לערך שבאפליקציה", () => {
+  const r = planFields([row({ phone: "052-7654321", name: "דנה כהן" })], fp(), base);
+  assert.deepEqual([r.app, r.sheet], [[], [{ cell: "n", value: "דנה" }, { cell: "p", value: "050-1234567" }]]);
 });
 
 test("שדות: שינוי באפליקציה מעדכן את הגיליון", () => {
@@ -106,7 +107,7 @@ test("שדות: ריק או לא תקין בגיליון לא מוחק ונשא�
 
 test("שדות: תאריך שחוצה את CUTOFF לא נכתב, כדי לא להפעיל ברוך הבא", () => {
   assert.deepEqual(planFields([row({ join: "01/11/2026" })], fp(), base).app, []);
-  assert.deepEqual(planFields([row({ join: "02/09/2026" })], fp(), base).app, [{ id: "a", patch: { joinDate: "2026-09-02" } }]);
+  assert.deepEqual(planFields([row({ join: "02/09/2026" })], fp(), base).app, []);
 });
 
 test("ילד בניסיון שמסומן ✓ בגיליון יוצא מניסיון, גם אם הסימון כבר סונכרן", () => {
