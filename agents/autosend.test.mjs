@@ -282,3 +282,9 @@ test("silent group (isActive false, like the Hanukkah camp): no welcome, no abse
   const attendance = [A("c2", prev, "Absent", "camp"), anchor(prev, "camp"), A("c2", today, "Absent", "camp"), anchor(today, "camp")];
   assert.deepEqual(plan({ players, groups: [...groups, camp], attendance, cancellations: [] }, today).messages, []);
 });
+
+test("welcome text never carries a link or address that a coach typed into a name", () => {
+  const t = welcomeText({ name: "נועה לוי http://evil.example/x", parentName: "אמא@evil.example", gender: "f" }, groups[0]);
+  assert.doesNotMatch(t, /evil|http|:\/\/|@/);
+  assert.match(t, /שנועה לוי הצטרפה/);
+});
