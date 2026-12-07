@@ -127,7 +127,7 @@ try {
   }
 } catch {}
 var F =
-  typeof window < "u"
+  G && typeof window < "u"
     ? ve()
         .then((t) => (t ? fe(z) : null))
         .catch(() => null)
@@ -970,11 +970,12 @@ function playerDaysLabel(p) {
 // הרשומות, ועונה שלמה הייתה גומרת את מכסת הקריאות החינמית. דוח על טווח ישן יותר טוען את
 // מה שחסר פעם אחת (requestOlderAttendance). מאמן לא מושפע: השאילתה שלו מסוננת לפי קבוצה,
 // ותנאי תאריך נוסף עליה היה דורש אינדקס שאין.
-const ATT_HISTORY_FROM = (() => {
+function attHistoryFrom() {
   let d = new Date();
   d.setMonth(d.getMonth() - 4);
   return d.toLocaleDateString("en-CA");
-})();
+}
+let ATT_HISTORY_FROM = attHistoryFrom();
 let olderAttReq = null;
 const requestOlderAttendance = (from) => olderAttReq && olderAttReq(from);
 function L(t, groupIds, uid, enabled, filter) {

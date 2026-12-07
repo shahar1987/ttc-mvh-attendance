@@ -1694,6 +1694,9 @@ function ot({ users: t, groups: s, currentUserId: a, uid: uid }) {
   );
 }
 const PAYMENT_EXCLUDED_GROUP_NAME = "חוגים רמת כורזים";
+function isPaymentExcludedGroup(g) {
+  return !!(g && (g.excludeFromPayments === !0 || g.name === PAYMENT_EXCLUDED_GROUP_NAME));
+}
 
 // מיפוי ברירת מחדל בין שמות הקבוצות כפי שהן מופיעות בקובץ המתנ"ס לבין הקבוצות
 // באפליקציה, כולל כמה אימונים בשבוע הרישום הזה אמור לכסות. נזרע פעם אחת
@@ -2252,9 +2255,9 @@ function PaymentsScreen({ players: t, groups: s, readOnly: RO }) {
         .sort(
           (r1, r2) => (r1.sessionsPerWeek || 0) - (r2.sessionsPerWeek || 0),
         ),
-    mappableGroups = s.filter((g) => g.name !== PAYMENT_EXCLUDED_GROUP_NAME),
+    mappableGroups = s.filter((g) => !isPaymentExcludedGroup(g)),
     excludedGroupIds = new Set(
-      s.filter((g) => g.name === PAYMENT_EXCLUDED_GROUP_NAME).map((g) => g.id),
+      s.filter((g) => isPaymentExcludedGroup(g)).map((g) => g.id),
     ),
     multiKids = multiGroupKids(t, s, excludedGroupIds),
     familyFlags = (sync?.sameFamilyFlags || [])
@@ -4298,7 +4301,7 @@ function mt({
             m.isActive &&
             !m.deleted &&
             m.notPaying &&
-            !s.some((gr) => gr.id === m.groupId && gr.name === PAYMENT_EXCLUDED_GROUP_NAME),
+            !s.some((gr) => gr.id === m.groupId && isPaymentExcludedGroup(gr)),
         ).length
       : 0;
   useLocalAlertNotice
@@ -4710,8 +4713,9 @@ function Q() {
       s && !isAdminRole(s) && !isViewerRole(s) && !canDo(s, "reports") && !canDo(s, "manageGroups")
         ? i.filter((g) => isGroupCoach(g, s.id)).map((g) => g.id)
         : null,
+    [histFrom, setHistFrom] = b(() => attHistoryFrom()),
     { data: c, loading: cLoading } = L("players", coachGroupIds, t?.uid, staffMode),
-    { data: rawAttendance, loading: aLoading, error: aError } = L("attendance", coachGroupIds, t?.uid, staffMode, coachGroupIds ? undefined : ["date", ">=", ATT_HISTORY_FROM]),
+    { data: rawAttendance, loading: aLoading, error: aError } = L("attendance", coachGroupIds, t?.uid, staffMode, coachGroupIds ? undefined : ["date", ">=", histFrom]),
     { data: cancellations, loading: xLoading } = L("cancellations", coachGroupIds, t?.uid, staffMode),
     [olderFrom, setOlderFrom] = b(null),
     [olderAtt, setOlderAtt] = b([]),
@@ -4782,6 +4786,20 @@ function Q() {
     el.animate([{ opacity: 0, transform: "translateY(12px)" }, { opacity: 1, transform: "none" }], { duration: 380, easing: "cubic-bezier(.32,.72,0,1)" });
   }, [m, attGroupId]);
   useCoachFieldsHealer(!!s && isAdminRole(s), i, l);
+  ATT_HISTORY_FROM = histFrom;
+  j(() => {
+    let syncHist = () => {
+        let next = attHistoryFrom();
+        setHistFrom((cur) => (cur === next ? cur : next));
+      },
+      vis = () => document.visibilityState === "visible" && syncHist();
+    document.addEventListener("visibilitychange", vis);
+    window.addEventListener("focus", syncHist);
+    return () => {
+      document.removeEventListener("visibilitychange", vis);
+      window.removeEventListener("focus", syncHist);
+    };
+  }, []);
   // דוח על טווח שמתחיל לפני חלון ההאזנה של המנהל — טוענים את החלק הישן פעם אחת
   let olderOn = staffMode && !coachGroupIds;
   j(() => {
@@ -4790,13 +4808,13 @@ function Q() {
     return () => (olderAttReq = null);
   }, [olderOn]);
   j(() => {
-    if (!olderFrom || !olderOn) return;
+    if (!olderFrom || !olderOn || olderFrom >= histFrom) return;
     fsGetDocs(
-      fsQuery(M(P, "attendance"), fsWhere("date", ">=", olderFrom), fsWhere("date", "<", ATT_HISTORY_FROM)),
+      fsQuery(M(P, "attendance"), fsWhere("date", ">=", olderFrom), fsWhere("date", "<", histFrom)),
     )
       .then((snap) => setOlderAtt(snap.docs.map((d) => ({ id: d.id, ...d.data() }))))
       .catch((err) => console.warn("older attendance load failed:", err));
-  }, [olderFrom, olderOn]);
+  }, [olderFrom, olderOn, histFrom]);
   if (
     (j(() => {
       s?.id && qe(s.id);
