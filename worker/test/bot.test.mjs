@@ -1747,3 +1747,6 @@ console.log("open ledger ok");
   assert.equal(geminiCalls.length, g, "בלי Gemini");
 }
 console.log("dashboard keyword ok");
+
+assert.match(await callTool("תריץ נתוני פרסום", { name: "run_agent_now", args: { agent: "insights" } }), /סוכן נתוני הפרסום/);
+assert.ok(docs.get("agentReports/bot").requests.includes("insights"));

@@ -6,8 +6,8 @@
 // Strategy:
 //   * app.js?v=… / tailwind.css?v=… / images  -> cache-first. The URL changes on every
 //     deploy, so a cached copy can never be stale. This is what makes launches fast.
-//   * index.html (navigations)                 -> serve the cached copy immediately,
-//     refresh it in the background. A new deploy is picked up on the next launch.
+//   * index.html (navigations)                 -> network-first (2.5s timeout) with cache fallback, so deploys
+//     appear immediately online while dead-zone halls still open instantly.
 //   * everything else (manifest)               -> network-first, cache fallback.
 const VERSION = '__BUILD_VERSION__';
 const CACHE = 'ttc-shell-' + VERSION;
@@ -59,21 +59,12 @@ async function cacheFirst(req) {
   return res;
 }
 
-async function staleWhileRevalidate(req) {
-  const c = await caches.open(CACHE);
-  const hit = await c.match(req);
-  const refresh = fetch(req)
-    .then((res) => {
-      if (res && res.status === 200) c.put(req, res.clone());
-      return res;
-    })
-    .catch(() => null);
-  return hit || (await refresh) || (await c.match('./index.html'));
-}
-
-async function networkFirst(req) {
+async function networkFirst(req, timeoutMs = 0) {
   try {
-    const res = await fetch(req);
+    const net = fetch(req);
+    const res = timeoutMs > 0
+      ? await Promise.race([net, new Promise((_, fail) => setTimeout(() => fail(new Error('timeout')), timeoutMs))])
+      : await net;
     if (res && res.status === 200) {
       const c = await caches.open(CACHE);
       c.put(req, res.clone());
@@ -105,7 +96,7 @@ self.addEventListener('fetch', (event) => {
   if (isVersionedAsset(url)) {
     event.respondWith(cacheFirst(req));
   } else if (req.mode === 'navigate' || url.pathname.endsWith('/') || url.pathname.endsWith('/index.html')) {
-    event.respondWith(staleWhileRevalidate(req));
+    event.respondWith(networkFirst(req, 2500));
   } else {
     event.respondWith(networkFirst(req));
   }

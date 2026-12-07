@@ -2297,7 +2297,7 @@ function PaymentsScreen({ players: t, groups: s, readOnly: RO }) {
       .filter((sg) => sg.candidates.length > 0),
     markSuggestionHandled = (playerId, fileName) =>
       setHandledSuggestions((h) => ({ ...h, [`${playerId}::${fileName}`]: !0 })),
-    // אישור הצעת תיקון: מעדכן את השם באפליקציה לשם שבקובץ ומסמן ששילם — בלחיצה אחת
+    // אישור הצעת תיקון: מעדכן את השם, מסמן ששילם ורושם ב-ignores בפעולה אטומית אחת
     applySuggestion = async (playerId, fileName, currentName) => {
       if (
         !(await askConfirm(
@@ -2309,36 +2309,34 @@ function PaymentsScreen({ players: t, groups: s, readOnly: RO }) {
         return;
       // notPayingSource: "manual" — האישור שלך גובר על הסנכרון, כך שההרצה הבאה
       // לא תחזיר אותו לרשימת הלא-משלמים גם כשבקובץ הוא רשום תחת קבוצה אחרת
-      O(S(P, "players", playerId), {
+      let batch = Te(P);
+      batch.update(S(P, "players", playerId), {
         name: fileName,
         notPaying: !1,
         notPayingSource: "manual",
-      })
-        .then(() => {
-          markSuggestionHandled(playerId, fileName);
-          return persistHandledSuggestion(playerId, fileName);
-        })
-        .catch((err) => alert("העדכון נכשל: " + (err.message || err)));
-    },
-    // רישום ב-Firestore שההצעה טופלה — גם באישור וגם בדחייה — כדי שלא תחזור
-    // אחרי ריענון המסך ולא תיווצר מחדש בסנכרון הבא
-    persistHandledSuggestion = (playerId, fileName) => {
-      let key = `${playerId}::${fileName}`;
-      return fsGetDoc(S(P, "system", "paymentSyncIgnores")).then((snap) => {
-        let keys = (snap.exists() ? snap.data().keys : null) || [];
-        if (keys.includes(key)) return;
-        return De(
-          S(P, "system", "paymentSyncIgnores"),
-          { keys: keys.concat([key]) },
-          { merge: !0 },
-        );
       });
+      batch.set(
+        S(P, "system", "paymentSyncIgnores"),
+        { keys: fsArrayUnion(`${playerId}::${fileName}`) },
+        { merge: !0 },
+      );
+      batch
+        .commit()
+        .then(() => markSuggestionHandled(playerId, fileName))
+        .catch((err) => askNotice("העדכון נכשל: " + (err.message || err)));
     },
+    // רישום אטומי ב-Firestore שההצעה טופלה — בלי לדרוס סימונים מקבילים
+    persistHandledSuggestion = (playerId, fileName) =>
+      De(
+        S(P, "system", "paymentSyncIgnores"),
+        { keys: fsArrayUnion(`${playerId}::${fileName}`) },
+        { merge: !0 },
+      ),
     // דחיית הצעה
     ignoreSuggestion = (playerId, fileName) => {
       persistHandledSuggestion(playerId, fileName)
         .then(() => markSuggestionHandled(playerId, fileName))
-        .catch((err) => alert("השמירה נכשלה: " + (err.message || err)));
+        .catch((err) => askNotice("השמירה נכשלה: " + (err.message || err)));
     },
     syncPending =
       !!syncRequest?.requestedAt &&
@@ -2348,13 +2346,13 @@ function PaymentsScreen({ players: t, groups: s, readOnly: RO }) {
         S(P, "system", "paymentSyncRequest"),
         { requestedAt: new Date().toISOString() },
         { merge: !0 },
-      ).catch((err) => alert("שליחת בקשת הרענון נכשלה: " + (err.message || err)));
+      ).catch((err) => askNotice("שליחת בקשת הרענון נכשלה: " + (err.message || err)));
     },
     updateDraft = (id, patch) =>
       setDrafts((d) => ({ ...d, [id]: { ...(d[id] || {}), ...patch } })),
     commitMappingNow = (id, patch) =>
       O(S(P, "paymentMappings", id), patch).catch((err) =>
-        alert("שמירת המיפוי נכשלה: " + (err.message || err)),
+        askNotice("שמירת המיפוי נכשלה: " + (err.message || err)),
       ),
     commitMappingText = (id) => {
       let patch = drafts[id];
@@ -2369,7 +2367,7 @@ function PaymentsScreen({ players: t, groups: s, readOnly: RO }) {
     deleteMapping = (id) => {
       askConfirm("למחוק את שורת המיפוי הזו?", { yes: "כן, למחוק", danger: !0 }).then((ok) => ok &&
         Ee(S(P, "paymentMappings", id)).catch((err) =>
-          alert("מחיקה נכשלה: " + (err.message || err)),
+          askNotice("מחיקה נכשלה: " + (err.message || err)),
         ));
     },
     addMapping = () => {
@@ -2385,7 +2383,7 @@ function PaymentsScreen({ players: t, groups: s, readOnly: RO }) {
           setNewGroupId("");
           setNewSessions("");
         })
-        .catch((err) => alert("הוספת מיפוי נכשלה: " + (err.message || err)));
+        .catch((err) => askNotice("הוספת מיפוי נכשלה: " + (err.message || err)));
     };
   let coveredGroupIds = new Set(mappings.map((m) => m.groupId)),
     toggle = (p) => {
@@ -2393,7 +2391,7 @@ function PaymentsScreen({ players: t, groups: s, readOnly: RO }) {
         O(S(P, "players", p.id), {
           notPaying: !p.notPaying,
           notPayingSource: "manual",
-        }).catch((err) => alert("שמירה נכשלה: " + (err.message || err)));
+        }).catch((err) => askNotice("שמירה נכשלה: " + (err.message || err)));
     },
     base = t
       .filter((m) => m.isActive && !m.deleted)
@@ -3396,7 +3394,7 @@ function re({
     o = l.some((p) => p.groupId === t.id && p.date === m),
     // 18.10: יום שהקבוצה לא מתאמנת בו לא נפתח כשכולם "הגיעו" — לחיצה אחת שמרה נוכחות ליום בלי אימון.
     // קבוצה בלי ימים מוגדרים נחשבת מתאמנת בכל יום, כמו קודם.
-    trainsOn = !Y(t) || t.days.includes(new Date(m + "T00:00:00").getDay()),
+    trainsOn = !Y(t) || t.days.includes(new Date(m + "T12:00:00Z").getUTCDay()),
     lStat = l.filter((r) => !r.excused),
     existingDayRecords = () => l.filter((p) => p.groupId === t.id && p.date === m),
     staffName = (uid) => ((US || []).find((u) => u.id === uid) || {}).name || "לא ידוע",
@@ -3463,7 +3461,7 @@ function re({
         ? askConfirm("יש סימונים שעדיין לא נשמרו. לצאת בלי לשמור?", { yes: "כן, לצאת בלי לשמור", no: "להישאר" })
         : Promise.resolve(!0);
   dayKeyRef.current = dayKey;
-  j(() => () => void (attDirtyKey = null), []);
+  j(() => () => ((attDirtyKey = null), (dayKeyRef.current = null)), []);
   // "נשמר במכשיר" שייך ליום שנשמר — לא נשאר כשעוברים ליום או לקבוצה אחרים
   j(() => setSavedNote(""), [dayKey]);
   let prevDateKey = e.useRef(t.id + "|" + (ID || "") + "|" + (IN || 0));
@@ -3626,7 +3624,8 @@ function re({
             ((rec.msgSentAt = prev.msgSentAt),
             (rec.msgSentBy = prev.msgSentBy || "")),
             st2 === "Absent" && prev && prev.excused && (rec.excused = !0),
-            p.set(k, rec));
+            // ב-Absent משתמשים ב-merge כדי ששמירה אופליינית בלי prev מקומי לא תמחק msgSentAt/excused שמאמן אחר שמר בשרת
+            st2 === "Absent" ? p.set(k, rec, { merge: !0 }) : p.set(k, rec));
         });
         // 27.9: commit() נפתר רק כשהשרת מאשר. בוויפי של אולם שמחובר אבל לא מעביר
         // כלום, הכפתור נשאר על "שומר…" לנצח, אף שהרישום כבר שמור במכשיר ויישלח
@@ -4579,7 +4578,7 @@ function OwnerBoard({ players, groups, onEditPlayer, onOpenPayments, onOpenRepor
     groupName = new Map(groups.map((g) => [g.id, g.name])),
     live = (p) => p && p.isActive !== !1 && !p.deleted,
     weekAgo = new Date(Date.now() - 7 * 864e5),
-    fromDay = weekAgo.toLocaleDateString("en-CA"),
+    fromDay = E(weekAgo),
     when = (iso) => new Date(iso).toLocaleString("he-IL", { timeZone: "Asia/Jerusalem", day: "numeric", month: "numeric", hour: "2-digit", minute: "2-digit" }),
     what = (x) =>
       x.kind === "status" ? x.status

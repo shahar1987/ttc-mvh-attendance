@@ -48,6 +48,7 @@ import {
   getDocs as fsGetDocs,
   getDocsFromServer as fsGetDocsFromServer,
   getCountFromServer as fsCount,
+  arrayUnion as fsArrayUnion,
   waitForPendingWrites as fsWaitPending,
   terminate as fsTerminate,
   clearIndexedDbPersistence as fsClearCache,
@@ -184,13 +185,14 @@ async function He(t, s) {
 var X =
     "מועדון טניס שולחן מבואות החרמון",
   W = 'ע"ש רוני גלבוע',
-  E = () => new Date().toLocaleDateString("en-CA"),
+  IL_TZ = "Asia/Jerusalem",
+  E = (d = new Date()) => d.toLocaleDateString("en-CA", { timeZone: IL_TZ }),
   // עד 04:00 מסך הסימון נפתח על אתמול: מאמן שממלא אחרי חצות את האימון של הערב
   // לא ייצור בטעות סט שלם של "הגיע" ליום החדש
   attDefaultDay = () => {
-    let d = new Date();
-    d.getHours() < 4 && d.setDate(d.getDate() - 1);
-    return d.toLocaleDateString("en-CA");
+    let now = new Date(),
+      hr = Number(new Intl.DateTimeFormat("en-GB", { timeZone: IL_TZ, hour: "numeric", hourCycle: "h23" }).format(now));
+    return hr < 4 ? E(new Date(now.getTime() - 864e5)) : E(now);
   };
 function Ke(t) {
   return new Date(t + "T00:00:00").toLocaleDateString("he-IL", {
@@ -635,6 +637,7 @@ function askConfirm(text, { yes = "כן, להמשיך", no = "ביטול", dange
     confirmRoot.render(e.createElement(ConfirmDialog, { text, yes, no, danger, done }));
   });
 }
+const askNotice = (text, yes = "הבנתי") => askConfirm(text, { yes, no: null });
 function ConfirmDialog({ text, yes, no, danger, done }) {
   let noRef = e.useRef(null);
   j(() => {
@@ -662,20 +665,22 @@ function ConfirmDialog({ text, yes, no, danger, done }) {
       e.createElement(
         "button",
         {
+          ref: no ? void 0 : noRef,
           onClick: () => done(!0),
           className: `min-h-[56px] rounded-xl text-white text-base font-bold ${danger ? "bg-red-500" : "bg-blue-900"}`,
         },
         yes,
       ),
-      e.createElement(
-        "button",
-        {
-          ref: noRef,
-          onClick: () => done(!1),
-          className: "min-h-[56px] rounded-xl bg-slate-100 border border-slate-200 text-slate-700 text-base font-semibold",
-        },
-        no,
-      ),
+      no &&
+        e.createElement(
+          "button",
+          {
+            ref: noRef,
+            onClick: () => done(!1),
+            className: "min-h-[56px] rounded-xl bg-slate-100 border border-slate-200 text-slate-700 text-base font-semibold",
+          },
+          no,
+        ),
     ),
   );
 }
@@ -943,7 +948,10 @@ function Y(t) {
   return Array.isArray(t.days) && t.days.length > 0;
 }
 function ee(t) {
-  return Y(t) ? t.days.includes(new Date().getDay()) : !1;
+  let dow = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].indexOf(
+    new Intl.DateTimeFormat("en-US", { timeZone: IL_TZ, weekday: "short" }).format(new Date()),
+  );
+  return Y(t) ? t.days.includes(dow) : !1;
 }
 function q(t) {
   if (!Y(t))
@@ -4000,7 +4008,7 @@ function WhatsappModal({
       // אם חוסם חלונות קופצים מנע את הפתיחה, window.open מחזיר null/undefined —
       // אין לסמן את ההודעה כ"נשלחה" במקרה כזה, כי ההורה לא קיבל כלום.
       if (!popup) {
-        window.alert(
+        askNotice(
           "הדפדפן חסם את פתיחת הוואטסאפ (חוסם חלונות קופצים). יש לאפשר חלונות קופצים לאתר ולנסות שוב — ההודעה לא סומנה כנשלחה.",
         );
         return;
@@ -4766,29 +4774,33 @@ function ImportScreen({ groups: t, players: s }) {
     (setBusy(!0), setLog(null));
     let result = { groups: 0, players: 0, errors: [] };
     try {
-      let map = {};
+      let map = {},
+        ops = [];
       t.forEach((g) => (map[(g.name || "").trim()] = g.id));
       for (let name of [...new Set(newRows.map((r) => r.groupName))]) {
         if (map[name]) continue;
-        let sample = newRows.find((r) => r.groupName === name);
-        try {
-          let ref = await V(M(P, "groups"), {
+        let sample = newRows.find((r) => r.groupName === name),
+          ref = S(M(P, "groups"));
+        map[name] = ref.id;
+        ops.push({
+          kind: "group",
+          ref,
+          data: {
             name,
             coachId: null,
             days: (sample && sample.groupDays) || [],
             schedule: "",
             location: "",
             createdDate: E(),
-          });
-          ((map[name] = ref.id), result.groups++);
-        } catch (err) {
-          result.errors.push(`קבוצה ${name}: ${err.message}`);
-        }
+          },
+        });
       }
       for (let r of newRows) {
         if (!map[r.groupName]) continue;
-        try {
-          (await V(M(P, "players"), {
+        ops.push({
+          kind: "player",
+          ref: S(M(P, "players")),
+          data: {
             name: r.name,
             groupId: map[r.groupName],
             parentName: r.parentName || "",
@@ -4796,11 +4808,16 @@ function ImportScreen({ groups: t, players: s }) {
             joinDate: E(),
             endDate: null,
             isActive: !0,
-          }),
-            result.players++);
-        } catch (err) {
-          result.errors.push(`${r.name}: ${err.message}`);
-        }
+          },
+        });
+      }
+      // כתיבה מרוכזת ב-writeBatch (עד 400 פעולות למנה) — מהירה ואטומית במקום לולאת addDoc סדרתית
+      for (let k = 0; k < ops.length; k += 400) {
+        let chunk = ops.slice(k, k + 400),
+          batch = Te(P);
+        chunk.forEach((op) => batch.set(op.ref, op.data));
+        await batch.commit();
+        chunk.forEach((op) => (op.kind === "group" ? result.groups++ : result.players++));
       }
     } catch (err) {
       result.errors.push(err.message);

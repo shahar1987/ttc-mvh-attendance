@@ -5,7 +5,7 @@ import { waLink } from "../../agents/lib/whatsapp.mjs";
 import { dropoutRisk, onlyHeldTrainings, playerHistory, israelToday, isValidPhone, normalizePhone, topActions } from "../../agents/lib/analysis.mjs";
 import { DELETE } from "./firestore.js";
 
-const AGENT_HE = { scan: "הסורק היומי (דוח הבוקר)", bugcheck: "בודק הבאגים", ideas: "סוכן הרעיונות", supervisor: "המפקח", content: "סוכן הפרסום" };
+const AGENT_HE = { scan: "הסורק היומי (דוח הבוקר)", bugcheck: "בודק הבאגים", ideas: "סוכן הרעיונות", insights: "סוכן נתוני הפרסום", supervisor: "המפקח", content: "סוכן הפרסום" };
 const AGENTS = Object.keys(AGENT_HE);
 const MAX_SEND = 40;
 // הודעות להורים יוצאות רק כששולה אישרה במילים שלה, בהודעה האחרונה שכתבה
@@ -221,7 +221,7 @@ export const TOOL_DEFS = [
   {
     name: "run_agent_now",
     description:
-      "מבקש להריץ סוכן עכשיו במקום לחכות לזמן הקבוע. התוצאה מגיעה בוואטסאפ תוך כ-10-15 דקות. scan = הסורק היומי / דוח הבוקר (נוכחות, היעדרויות, סכנת נשירה, רישום ותשלום); bugcheck = בודק הבאגים באפליקציה; ideas = רעיונות שבועיים; supervisor = המפקח (האם כל הסוכנים עובדים); content = טיוטות הפרסום. בקשה כללית (\"תריץ בדיקה\", \"תריץ דוח\", \"תסרקי\") = scan. bugcheck רק כשהבעלים אומר במפורש באגים או תקלות באפליקציה. לא ברור איזה — לשאול אותו, לא לנחש.",
+      "מבקש להריץ סוכן עכשיו במקום לחכות לזמן הקבוע. התוצאה מגיעה בוואטסאפ תוך כ-10-15 דקות. scan = הסורק היומי / דוח הבוקר (נוכחות, היעדרויות, סכנת נשירה, רישום ותשלום); bugcheck = בודק הבאגים באפליקציה; ideas = רעיונות שבועיים; insights = נתוני פרסום מ-Meta; supervisor = המפקח (האם כל הסוכנים עובדים); content = טיוטות הפרסום. בקשה כללית (\"תריץ בדיקה\", \"תריץ דוח\", \"תסרקי\") = scan. bugcheck רק כשהבעלים אומר במפורש באגים או תקלות באפליקציה. לא ברור איזה — לשאול אותו, לא לנחש.",
     input_schema: {
       type: "object",
       properties: { agent: { type: "string", enum: AGENTS } },
