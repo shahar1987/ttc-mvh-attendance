@@ -19,7 +19,9 @@ jobs:
         run: gcloud services enable apikeys.googleapis.com 2>&1 | sed 's/^/::notice::/' || true
       - name: Report current keys
         # logs are unreadable from the sandbox, so every line goes out as an annotation
-        run: gcloud services api-keys list --format="value(name,displayName,restrictions.browserKeyRestrictions.allowedReferrers,restrictions.apiTargets)" 2>&1 | sed 's/^/::notice::/' || true
+        run: |
+          set -o pipefail
+          gcloud services api-keys list --format="value(name,displayName,restrictions.browserKeyRestrictions.allowedReferrers,restrictions.apiTargets)" 2>&1 | sed 's/^/::notice::/'
       - name: Apply restriction
         if: inputs.apply == 'yes'
         run: |

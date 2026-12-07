@@ -32,6 +32,7 @@ const geminiUrls = [];
 const sent = [];
 const social = [];
 const templatesPosted = [];
+let templateGets = 0;
 const dispatches = [];
 const patches = []; // כל כתיבה: {path, keys}
 globalThis.fetch = async (url, init = {}) => {
@@ -77,6 +78,7 @@ globalThis.fetch = async (url, init = {}) => {
   }
   if (url.includes("/message_templates")) {
     if (init.method === "POST") { templatesPosted.push(JSON.parse(init.body).name); return json({ status: "PENDING" }); }
+    templateGets++;
     return json({ data: [{ name: "agent_alert", language: "he" }] });
   }
   if (url.includes("graph.facebook.com/v24.0/oauth/access_token")) return json({ access_token: url.includes("fb_exchange_token") ? "long" : "short" });
@@ -99,8 +101,9 @@ globalThis.fetch = async (url, init = {}) => {
   const path = decodeURIComponent(url.split("/documents")[1].split("?")[0]).replace(/^\//, "");
   if (path === ":runQuery") {
     const q = JSON.parse(init.body).structuredQuery;
-    const col = q.from[0].collectionId, f = q.where.fieldFilter;
-    return json([...docs].filter(([k, d]) => k.startsWith(col + "/") && d[f.field.fieldPath] === fromValue(f.value)).map(([k, d]) => ({ document: out(k, d) })));
+    const col = q.from[0].collectionId, f = q.where.fieldFilter, v = fromValue(f.value);
+    const cmp = { EQUAL: (a) => a === v, GREATER_THAN_OR_EQUAL: (a) => a >= v, GREATER_THAN: (a) => a > v, LESS_THAN_OR_EQUAL: (a) => a <= v, LESS_THAN: (a) => a < v }[f.op || "EQUAL"];
+    return json([...docs].filter(([k, d]) => k.startsWith(col + "/") && cmp(d[f.field.fieldPath])).map(([k, d]) => ({ document: out(k, d) })));
   }
   if (path === ":commit") {
     // כתיבה מותנית (mergeIf): התנאי בגוף. ל-beforePatch מעבירים "currentDocument" + שמות השדות, כמו ב-PATCH
@@ -533,6 +536,8 @@ for (const p of ["groups/g7", "players/p7", "groups/g8", "players/p8"]) docs.del
   const { trialCheck } = await import("../src/reminders.js");
   put("players/tr1", { name: "ניסיון א", groupId: "g3", isActive: true, trial: true, joinDate: "2026-09-28" });
   put("players/tr2", { name: "ניסיון ב", groupId: "g3", isActive: true, trial: true, joinDate: "2026-09-01" });
+  // רשומות עתיקות מעל 120 יום לא נכללות בשאילתת הטווח (הגנה מסריקת כל הנוכחות)
+  put("attendance/2026-01-01_g3_tr1", { date: "2026-01-01", groupId: "g3", playerId: "tr1", status: "Present" });
   put("attendance/2026-09-29_g3_tr1", { date: "2026-09-29", groupId: "g3", playerId: "tr1", status: "Present" });
   put("attendance/2026-10-01_g3_tr1", { date: "2026-10-01", groupId: "g3", playerId: "tr1", status: "Present" });
   const day = new Date("2026-10-05T08:00:00Z");
@@ -548,7 +553,7 @@ for (const p of ["groups/g7", "players/p7", "groups/g8", "players/p8"]) docs.del
   assert.match(docs.get("players/tr1").registeredAt, /^\d{4}-\d\d-\d\d$/, "בלי registeredAt ילד ותיק לא מקבל ברוך הבא");
   assert.deepEqual(docs.get("agentReports/bot").trialAsk.items, []);
   assert.match(await callTool("כן ל-1", { name: "trial_decision", args: { numbers: [1], keep: true } }), /לא ברשימת/);
-  for (const p of ["players/tr1", "players/tr2", "attendance/2026-09-29_g3_tr1", "attendance/2026-10-01_g3_tr1"]) docs.delete(p);
+  for (const p of ["players/tr1", "players/tr2", "attendance/2026-01-01_g3_tr1", "attendance/2026-09-29_g3_tr1", "attendance/2026-10-01_g3_tr1"]) docs.delete(p);
 }
 // 🔗 עם PUBLIC_URL הקישור הארוך מוחלף בקישור קצר שמפנה אליו
 {
@@ -1241,8 +1246,8 @@ globalThis.ghFail = false;
 assert.equal(await dispatchEvening(genv, store, il("2026-11-03T20:00:00Z")), "not now");
 assert.equal(await dispatchEvening(genv, store, il("2026-11-03T19:50:00Z")), "autosend", "נכשל — מנסה שוב ברבע השעה הבא");
 
-// הסורק היומי: ה-worker מפעיל פעם ביום מ-07:00 שעון ישראל
-const { dispatchMorningScan } = await import("../src/dispatch.js");
+// הסורק היומי, נתוני הפרסום וסיכום שישי: ה-worker מפעיל פעם ביום/שבוע לפי השעה
+const { dispatchMorningScan, dispatchDailyAgents } = await import("../src/dispatch.js");
 put("agentReports/bot", {});
 dispatches.length = 0;
 assert.equal(await dispatchMorningScan(env, store, il("2026-12-07T05:10:00Z")), "not now", "בלי טוקן");
@@ -1254,6 +1259,15 @@ globalThis.ghFail = true;
 await assert.rejects(dispatchMorningScan(genv, store, il("2026-12-08T05:10:00Z")), /GitHub dispatch/);
 globalThis.ghFail = false;
 assert.equal(await dispatchMorningScan(genv, store, il("2026-12-08T05:25:00Z")), "scan", "נכשל — מנסה שוב");
+
+put("agentReports/bot", {});
+dispatches.length = 0;
+assert.equal(await dispatchDailyAgents(genv, store, il("2026-12-10T01:30:00Z")), "not now", "03:30 ישראל — מוקדם");
+assert.equal(await dispatchDailyAgents(genv, store, il("2026-12-10T02:10:00Z")), "insights", "04:10 ישראל — insights בלבד");
+assert.equal(await dispatchDailyAgents(genv, store, il("2026-12-10T08:00:00Z")), "scan", "10:00 חמישי — בלי weekly");
+assert.equal(await dispatchDailyAgents(genv, store, il("2026-12-11T07:20:00Z")), "insights,scan", "שישי 09:20 — לפני 09:30");
+assert.equal(await dispatchDailyAgents(genv, store, il("2026-12-11T07:35:00Z")), "weekly", "שישי 09:35 — מפעיל סיכום שבועי");
+assert.equal(await dispatchDailyAgents(genv, store, il("2026-12-11T12:00:00Z")), "already");
 
 // 4ב. cron כל רבע שעה: חלק שנכשל לא עוצר את האחרים, והשגיאה נרשמת ב-lastCronError
 put("agentReports/bot", { outboxQueue: [{ id: "o4", from: "supervisor", at: "2026-10-05T07:00:00.000Z", text: "🛡️ בדיקה" }] });
@@ -1376,6 +1390,12 @@ const quarterSent = sent.length;
 releasePeek([{ id: 99, at: 1, text: "תזכורת מהכלים" }]);
 await stuckRun;
 assert.ok(sent.slice(quarterSent).some((b) => JSON.stringify(b).includes("תזכורת מהכלים")), "יוצאת באותה ריצה");
+// ensureTemplates רץ מ-everyQuarter רק פעם אחת לכל סט תבניות, ולא חוזר ל-Meta 96 פעמים ביום
+const prevT = templateGets;
+await (await import("../src/index.js")).everyQuarter({ ...env, WHATSAPP_WABA_ID: "w1", TOOLS: undefined });
+assert.equal(templateGets, prevT + 1, "בדיקה ראשונה רצה ושומרת templates.key");
+await (await import("../src/index.js")).everyQuarter({ ...env, WHATSAPP_WABA_ID: "w1", TOOLS: undefined });
+assert.equal(templateGets, prevT + 1, "ריצה שנייה עם אותו מפתח מדלגת על קריאת Meta");
 // הודעה שהועברה: לא עוברת בשערים, ובהיסטוריה לא נספרת כדברי הבעלים
 env.TOOLS = { remember: async () => "נשמר", recall: async () => "[]" };
 const fwd = (body, type = "text") => ({ type, text: { body }, context: { forwarded: true } });

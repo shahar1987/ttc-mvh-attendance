@@ -10,9 +10,16 @@ import { waConfig, sendTemplate } from "./lib/whatsapp.mjs";
 
 const db = firestore();
 const today = israelToday();
+const preview = process.env.WEEKLY_PREVIEW === "1";
+const last = (await db.collection("agentReports").doc("weekly").get()).data() || {};
+// ה-worker מפעיל בשישי בבוקר; ה-cron המאוחר של GitHub לא ישלח סיכום כפול למדריכים באותו יום
+if (process.env.GITHUB_EVENT_NAME === "schedule" && !preview && last.date === today) {
+  console.log("weekly: already ran today");
+  process.exit(0);
+}
 // 13 שבועות — מספיק לסכנת נשירה (12 שבועות) ולהשוואה לחודש שלפני
 const from = addDays(today, -91);
-const [players, groups, attendance, cancellations, users, quiet, bot, last] = await Promise.all([
+const [players, groups, attendance, cancellations, users, quiet, bot] = await Promise.all([
   loadAll(db, "players"),
   loadAll(db, "groups"),
   loadAll(db, "attendance", (c) => c.where("date", ">=", from)),
@@ -20,7 +27,6 @@ const [players, groups, attendance, cancellations, users, quiet, bot, last] = aw
   loadAll(db, "users"),
   db.collection("agentReports").doc("coaches").get().then((s) => s.data()?.quiet || []),
   db.collection("agentReports").doc("bot").get().then((s) => s.data() || {}),
-  db.collection("agentReports").doc("weekly").get().then((s) => s.data() || {}),
 ]);
 const health = weeklyHealth({ groups, users, quiet, bot });
 
@@ -30,7 +36,6 @@ const coaches = coachMessages({ players, groups, users, attendance, cancellation
 const at = new Date().toISOString();
 const items = coaches.map((c) => ({ id: randomUUID(), from: "weekly-coach", key: "weekly-coach", at, to: c.phone, who: c.name, uid: c.uid, text: c.text, template: "club_message", templateParam: c.param }));
 // preview: ההודעות למדריכים מגיעות רק לבעלים, לבדיקה, ואף מדריך לא מקבל כלום
-const preview = process.env.WEEKLY_PREVIEW === "1";
 if (preview) for (const c of coaches) await tellOwner(db, { agent: "weekly-preview", text: `👀 תצוגה מקדימה — כך ${c.name} יקבל:\n\n${c.text}`, templateParam: `תצוגה מקדימה להודעה ל${c.name}` });
 // שליחה ישירה מ-GitHub כשיש סודות וואטסאפ — לא תלויה בשרת של שולה (30.10: תור ארוך תקע את השרת). מזהה ההודעה
 // נרשם ב-bot.readWatch, וכך ה-worker עדיין מעדכן את הבעלים "קרא". בלי סודות — דרך התור, כמו קודם.
