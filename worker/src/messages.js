@@ -245,6 +245,8 @@ export async function queueToolReminders(tools, store, now = new Date()) {
   return `reminders: ${pending.length}`;
 }
 
+export const templateKey = () => Object.keys(TEMPLATES).sort().join(",");
+
 // התבניות שעוד לא הוגשו ל-Meta — מגיש מתוך ה-worker (לא תלוי בסודות בגיטהאב). WABA = מזהה, לא סוד.
 export async function ensureTemplates(env) {
   const waba = env.WHATSAPP_WABA_ID;

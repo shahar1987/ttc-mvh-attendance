@@ -157,13 +157,13 @@ export function db(env) {
       } while (token);
       return out;
     },
-    async where(collection, field, value) {
+    async where(collection, field, value, op = "EQUAL") {
       const j = await call(`${base}:runQuery`, {
         method: "POST",
         body: JSON.stringify({
           structuredQuery: {
             from: [{ collectionId: collection }],
-            where: { fieldFilter: { field: { fieldPath: field }, op: "EQUAL", value: toValue(value) } },
+            where: { fieldFilter: { field: { fieldPath: field }, op, value: toValue(value) } },
           },
         }),
       });

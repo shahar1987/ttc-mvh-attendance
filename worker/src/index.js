@@ -13,9 +13,9 @@ import { waConfig, sendText, typing, downloadMedia, notifyOwner, sendVoice, send
 import { shortLinks, remindCoaches, coachSummaries, readReceipts, staleFailures, flushPending, staffSend, noteInbound, morningGreetings, watchReads, parentMsgNag, trialCheck, absenceLinksNag } from "./reminders.js";
 import { INBOX_TOOL_DEFS, MEMORY_TOOL_DEFS, makeMemoryTools, makeInboxTools, inboxRoute, claudeRoute, EXTERNAL, staleInbox, staleTasks, planReply, queuePlanReply, queueTap, queueFile } from "./inbox.js";
 import { FILE_TAP, fileButtons, readFile } from "./files.js";
-import { MESSAGE_TOOL_DEFS, makeMessageTools, sendDue, queueToolReminders, ensureTemplates, ensureWebhook, staffNames, teamNote } from "./messages.js";
+import { MESSAGE_TOOL_DEFS, makeMessageTools, sendDue, queueToolReminders, ensureTemplates, templateKey, ensureWebhook, staffNames, teamNote } from "./messages.js";
 import { drainQueue, outboxMap, keyOf } from "./queue.js";
-import { dispatchEvening, dispatchMorningScan, dispatchWorkflows, failedRuns } from "./dispatch.js";
+import { dispatchEvening, dispatchDailyAgents, dispatchWorkflows, failedRuns } from "./dispatch.js";
 import { campaignRoute, dailyDashboard, dashboardRoute, dashboardLoginUrl, feedRoute } from "./dashboard.js";
 import { joinRoute } from "./join.js";
 import { cards, staleTap, closeTap, approveAllCard, ledgerTap, openCards, openNote, photoTarget, PLAN_KEY } from "./open.js";
@@ -711,8 +711,9 @@ async function daily(env) {
   // Cloudflare מריץ לפעמים את אותו cron פעמיים — לא שולחים שני דוחות מפקח
   const last = ((await db(env).get("agentReports/bot")) || {}).lastReview?.at;
   if (last && Date.now() - new Date(last).getTime() < 3600 * 1000) return "already reviewed";
+  const key = templateKey();
   const t = await ensureTemplates(env).catch((e) => [`error: ${e.message}`]);
-  if (t.length) await db(env).merge("agentReports/bot", { templates: { at: new Date().toISOString(), result: t } });
+  if (t.length || !t.some((x) => x.startsWith("error:"))) await db(env).merge("agentReports/bot", { templates: { at: new Date().toISOString(), key, result: t } });
   return review(env);
 }
 
@@ -829,22 +830,33 @@ async function everyQuarter(env) {
     dailyDashboard(env, store, ORIGIN || env.PUBLIC_URL, (text) => tell(store, wa, "dashboard", text, "הדשבורד התעדכן")),
     dispatchWorkflows(env, store),
     dispatchEvening(env, store),
-    dispatchMorningScan(env, store),
+    dispatchDailyAgents(env, store),
     failedRuns(env, store).then(async ({ lines, ids }) => {
       if (lines.length) await tell(store, wa, "github", `❌ *נכשל ב-GitHub:*\n${lines.join("\n")}`, `נכשל ב-GitHub: ${summary(lines)}`);
       if (ids) await store.merge("agentReports/bot", { reportedRuns: ids });
       return `failed runs: ${lines.length}`;
     }),
-    store.get("agentReports/bot").then(async (bot) => {
-      const u = unanswered(bot || {});
-      if (!u) return "unanswered: 0";
-      await store.update("agentReports/bot", (cur) => ({ waiting: Object.fromEntries(Object.entries(cur.waiting || {}).filter(([id]) => !u.ids.includes(id))) }));
-      return tell(store, wa, "unanswered", u.text, u.text.split("\n")[0]);
+    store.get("agentReports/bot").then(async (bot = {}) => {
+      const tasks = [];
+      const u = unanswered(bot);
+      if (u) {
+        await store.update("agentReports/bot", (cur) => ({ waiting: Object.fromEntries(Object.entries(cur.waiting || {}).filter(([id]) => !u.ids.includes(id))) }));
+        tasks.push(tell(store, wa, "unanswered", u.text, u.text.split("\n")[0]));
+      }
+      // תבנית חדשה מוגשת ל-Meta תוך רבע שעה מהפריסה, בלי לחזור ל-Meta 96 פעמים ביום כששום תבנית לא השתנתה
+      const key = templateKey();
+      if (env.WHATSAPP_WABA_ID && bot.templates?.key !== key) {
+        tasks.push(
+          ensureTemplates(env).then(
+            (t) => store.merge("agentReports/bot", { templates: { at: new Date().toISOString(), key, result: t } }).then(() => (t.length ? t.join(", ") : "templates ok")),
+            (e) => `templates: ${e.message}`,
+          ),
+        );
+      }
+      return tasks.length ? (await Promise.all(tasks)).join(" | ") : "unanswered: 0, templates ok";
     }),
     staleInbox(store).then((lines) => lines.length && tell(store, wa, "inbox", `📮 *בקשות לקלוד שעוד לא נענו* (כנראה הרוטינה של קלוד לא רצה — מכסת שימוש או תקלה; האחראית הלילית תבדוק):\n${lines.join("\n")}`, `בקשות לקלוד שלא נענו: ${summary(lines)}`)),
     staleTasks(store).then((lines) => lines.length && tell(store, wa, "tasks", `⏳ *לחצת ולא קיבלתי אישור שזה בוצע:*\n${lines.join("\n")}`, `לא קיבלתי אישור שבוצע: ${summary(lines)}`)),
-    // תבנית חדשה מוגשת ל-Meta תוך רבע שעה מהפריסה, לא רק ב-cron היומי
-    ensureTemplates(env).then((t) => (t.length ? store.merge("agentReports/bot", { templates: { at: new Date().toISOString(), result: t } }).then(() => t.join(", ")) : "templates ok"), (e) => `templates: ${e.message}`),
     ensureWebhook(env, store).then((lines) => lines.length && tell(store, wa, "webhook", `🔌 *החיבור של שולה ל-Meta:*\n${lines.join("\n")}`, summary(lines))),
   ]);
   const failed = parts.filter((p) => p.status === "rejected").map((p) => String(p.reason?.message || p.reason));

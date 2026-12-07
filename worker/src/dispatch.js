@@ -7,7 +7,7 @@
 //   admin-tools.yml   — משימות ניהול ממתינות (adminTasks עם status=pending)
 //   board-members.yml / gameday.yml — הפורטל, כל שעה (סעיף 4)
 //   agents.yml (autosend)  — הודעות להורים כל ערב (dispatchEvening). 3.11: ה-cron של GitHub רץ פעם בשעות
-const ALLOWED = new Set(["scan", "bugcheck", "ideas", "supervisor", "content", "autosend"]);
+const ALLOWED = new Set(["scan", "bugcheck", "ideas", "supervisor", "content", "insights", "autosend"]);
 
 async function dispatch(env, workflow, inputs) {
   const repo = env.GH_REPO || "shahar1987/ttc-mvh-attendance";
@@ -101,29 +101,59 @@ export function eveningSlot(now) {
   return p.weekday !== "Sat" && +p.hour >= 20 && +p.hour <= 22 && +p.minute >= 40;
 }
 
-// 🔎 הסורק היומי: ה-cron של GitHub ל-05:00 UTC מגיע באיחור של 6 עד 11 שעות (24.11–7.12), אז הדוח של "בוקר"
-// הגיע אחר הצהריים. ה-worker מפעיל אותו פעם ביום מ-07:00 שעון ישראל; ה-cron נשאר גיבוי, ו-scan.mjs מדלג
-// בריצה מתוזמנת אם כבר יש דוח להיום.
-export async function dispatchMorningScan(env, store, now = Date.now()) {
-  const p = Object.fromEntries(new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Jerusalem", hourCycle: "h23", year: "numeric", month: "2-digit", day: "2-digit", hour: "numeric" }).formatToParts(new Date(now)).map((x) => [x.type, x.value]));
-  const today = `${p.year}-${p.month}-${p.day}`;
-  if (!env.GH_DISPATCH_TOKEN || +p.hour < 7) return "not now";
-  let previous, due = false;
-  await store.update("agentReports/bot", (bot) => { // כתיבה מותנית, כמו dispatchEvening
-    const sent = bot.dispatched || {};
-    previous = sent.scan || null;
-    due = previous !== today;
-    return due ? { dispatched: { ...sent, scan: today } } : null;
-  });
-  if (!due) return "already";
-  try {
-    await dispatch(env, "agents.yml", { agent: "scan" });
-  } catch (e) {
-    await store.update("agentReports/bot", (bot) => ({ dispatched: { ...(bot.dispatched || {}), scan: previous } })); // ינסה שוב ברבע השעה הבא
-    throw e;
-  }
-  return "scan";
+// סריקת בוקר (07:00), נתוני פרסום ליליים (04:00) וסיכום שבועי בשישי (09:30): ה-cron של GitHub מאחר לעתים 6–11 שעות,
+// ולכן ה-worker מפעיל אותם פעם ביום כשהשעה מגיעה; כל סוכן מדלג בריצת schedule אם כבר רץ היום, וה-cron נשאר גיבוי.
+function israelParts(now) {
+  return Object.fromEntries(
+    new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Jerusalem", hourCycle: "h23", weekday: "short", year: "numeric", month: "2-digit", day: "2-digit", hour: "numeric", minute: "numeric" })
+      .formatToParts(new Date(now))
+      .map((x) => [x.type, x.value]),
+  );
 }
+
+async function dispatchDailyOnce(env, store, now, specs) {
+  if (!env.GH_DISPATCH_TOKEN) return "not now";
+  const p = israelParts(now);
+  const today = `${p.year}-${p.month}-${p.day}`;
+  const dueSpecs = specs.filter((s) => s.ready(p));
+  if (!dueSpecs.length) return "not now";
+  let prev = {}, due = [];
+  await store.update("agentReports/bot", (bot) => { // כתיבה מותנית מרוכזת: שאילתה אחת לכל הסוכנים היומיים
+    const sent = bot.dispatched || {};
+    due = dueSpecs.filter((s) => sent[s.key] !== today);
+    if (!due.length) return null;
+    prev = Object.fromEntries(due.map((s) => [s.key, sent[s.key] ?? null]));
+    return { dispatched: { ...sent, ...Object.fromEntries(due.map((s) => [s.key, today])) } };
+  });
+  if (!due.length) return "already";
+  const ok = [], fail = [], errors = [];
+  for (const s of due) {
+    try {
+      await dispatch(env, "agents.yml", { agent: s.agent });
+      ok.push(s.key);
+    } catch (e) {
+      fail.push(s.key);
+      errors.push(e.message);
+    }
+  }
+  if (fail.length) {
+    await store.update("agentReports/bot", (bot) => ({
+      dispatched: { ...(bot.dispatched || {}), ...Object.fromEntries(fail.map((k) => [k, prev[k]])) },
+    }));
+    throw new Error(errors.join(" · "));
+  }
+  return ok.join(",");
+}
+
+export const dispatchMorningScan = (env, store, now = Date.now()) =>
+  dispatchDailyOnce(env, store, now, [{ key: "scan", agent: "scan", ready: (p) => +p.hour >= 7 }]);
+
+export const dispatchDailyAgents = (env, store, now = Date.now()) =>
+  dispatchDailyOnce(env, store, now, [
+    { key: "insights", agent: "insights", ready: (p) => +p.hour >= 4 },
+    { key: "scan", agent: "scan", ready: (p) => +p.hour >= 7 },
+    { key: "weekly", agent: "weekly", ready: (p) => p.weekday === "Fri" && (+p.hour > 9 || (+p.hour === 9 && +p.minute >= 30)) },
+  ]);
 
 export async function dispatchEvening(env, store, now = Date.now()) {
   if (!env.GH_DISPATCH_TOKEN || !eveningSlot(now)) return "not now";

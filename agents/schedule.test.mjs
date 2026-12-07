@@ -5,7 +5,7 @@ import { scheduleProblems, lastWeeklyDue, alreadyToldOwner } from "./lib/schedul
 // 2026-10-05 is a Monday; Israel is UTC+3 (summer time) on these dates
 const at = (iso) => new Date(iso);
 const fresh = (now) => ({
-  scan: { at: now }, bugcheck: { at: now }, ideas: { at: "2026-10-04T06:05:00Z" }, content: { at: "2026-10-04T06:06:00Z" },
+  scan: { at: now }, bugcheck: { at: now }, insights: { at: now }, ideas: { at: "2026-10-04T06:05:00Z" }, weekly: { at: "2026-10-02T06:00:00Z" }, content: { at: "2026-10-04T06:06:00Z" },
 });
 
 test("all ran on time -> no problems", () => {
@@ -65,4 +65,18 @@ test("bot cron error: only a recurring error (seen fresh by two supervisor runs)
   assert.deepEqual(scheduleProblems({ ...h, supervisor: { cronErrorAt: "2026-10-05T12:45:00Z" } }, err, now), [MSG], "failed again");
   assert.deepEqual(scheduleProblems({ ...h, supervisor: { cronErrorAt: "2026-10-05T09:00:00Z" } }, err, now), [], "previous one too old");
   assert.deepEqual(scheduleProblems({ ...h, supervisor: { cronErrorAt: "2026-10-05T11:00:00Z" } }, { lastCronError: { at: "2026-10-05T12:00:00Z" } }, now), [], "stale now");
+});
+
+test("weekly summary and insights: checked on schedule without false positives when missing", () => {
+  const base = { scan: { at: "2026-10-09T05:00:00Z" }, bugcheck: { at: "2026-10-09T00:40:00Z" } };
+  // Friday 2026-10-09 10:00 Israel (07:00 UTC) — weekly not due yet; last Friday ran
+  const lastFri = { ...base, weekly: { at: "2026-10-02T06:00:00Z" }, insights: { at: "2026-10-09T00:40:00Z" } };
+  assert.deepEqual(scheduleProblems(lastFri, {}, at("2026-10-09T07:00:00Z")), []);
+  // Friday 12:30 Israel (09:30 UTC) — missed this Friday
+  assert.deepEqual(scheduleProblems(lastFri, {}, at("2026-10-09T09:30:00Z")), ["סוכן הסיכום השבועי לא רץ השבוע"]);
+  // insights silent > 36h
+  assert.deepEqual(
+    scheduleProblems({ ...base, insights: { at: "2026-10-07T00:40:00Z" } }, {}, at("2026-10-09T07:00:00Z")),
+    ["סוכן הנתונים (insights) לא רץ יותר מיממה"],
+  );
 });

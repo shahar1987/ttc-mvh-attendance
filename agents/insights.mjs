@@ -241,8 +241,15 @@ async function main() {
   const db = firestore();
   const social = (await db.collection("agentReports").doc("social").get()).data() || {};
   const { clubPage } = await import("./lib/club.mjs");
+  const { israelToday } = await import("./lib/analysis.mjs");
   const page = clubPage(social);
   if (!page?.token) return console.log("insights: club page not connected");
+  const ref = db.collection("agentReports").doc("insights");
+  const cur = (await ref.get()).data() || {};
+  if (process.env.GITHUB_EVENT_NAME === "schedule" && cur.updatedAt && israelToday(new Date(cur.updatedAt)) === israelToday()) {
+    console.log("insights: already ran today");
+    return;
+  }
   let posts, acc, past, series;
   const gaps = {};
   try {
@@ -255,8 +262,7 @@ async function main() {
     // הטוקן מת (החלפת סיסמה / Meta ביטלה) — רק הבעלים יכול לחבר מחדש. אומרים לו מה לעשות, פעם אחת, וההתראה הכללית מדלגת
     // לא מכשילים את הריצה (אחרת מגיעה עוד התראת "סוכן נכשל" כל בוקר) ומזכירים לחבר מחדש לכל היותר פעם ב-3 ימים
     console.error("insights: Meta token invalid — owner must reconnect");
-    const ref = db.collection("agentReports").doc("insights");
-    const last = (await ref.get()).data()?.reconnectToldAt;
+    const last = cur.reconnectToldAt;
     if (shouldRemind(last)) {
       const { tellOwner } = await import("./lib/owner.mjs");
       await tellOwner(db, { agent: "insights", text: RECONNECT }).catch((err) => console.error(err.message));
@@ -267,8 +273,7 @@ async function main() {
     return;
   }
   // reconnectToldAt: null — החיבור עובד, אז בפעם הבאה שיתנתק מזכירים מיד
-  const ref = db.collection("agentReports").doc("insights");
-  const followersLog = logFollowers((await ref.get()).data()?.followersLog, acc.followers);
+  const followersLog = logFollowers(cur.followersLog, acc.followers);
   await ref.set({ updatedAt: new Date().toISOString(), posts, ...acc, history: past, series, followersLog, gaps, reconnectToldAt: null });
   console.log(`insights: ${posts.length} posts, ${past.length} in history, series ${Object.keys(series).join("+") || "none"}, gaps ${Object.keys(gaps).join("+") || "none"}`);
   await heartbeat(db, "insights");

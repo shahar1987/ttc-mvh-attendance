@@ -372,8 +372,17 @@ export async function parentMsgNag(env, store, wa, now = new Date()) {
   if (dow === 6 || min < NAG_MIN) return "not now";
   const claimed = await store.update("agentReports/bot", (cur) => (cur.parentMsgNag === today ? null : { parentMsgNag: today }));
   if (!claimed) return "done today";
-  // shortcut: קורא את כל הנוכחות פעם ביום; כשהעונה תגדל מאוד — שאילתת טווח תאריכים (8 שבועות אחורה)
-  const [players, groups, users, attendance, cancellations, quiet] = await Promise.all([store.list("players"), store.list("groups"), store.list("users"), store.list("attendance"), store.list("cancellations"), quietIds(store)]);
+  // שאילתת טווח תאריכים (95 יום אחורה) מכסה גם 84 יום של dropoutRisk וגם 56 יום של skipAbsenceMsg לפני היעדרות אחרונה,
+  // במקום לקרוא את כל אוסף הנוכחות מהעונה כולה
+  const from = addDays(today, -95);
+  const [players, groups, users, attendance, cancellations, quiet] = await Promise.all([
+    store.list("players"),
+    store.list("groups"),
+    store.list("users"),
+    store.where("attendance", "date", from, "GREATER_THAN_OR_EQUAL"),
+    store.where("cancellations", "date", from, "GREATER_THAN_OR_EQUAL"),
+    quietIds(store),
+  ]);
   const { pending, atRisk } = analyze(withoutSilentGroups({ players, groups, attendance, cancellations, today }));
   // ⚠️ סכנת נשירה גבוהה (22.10, שולה: "שיוריד למאמנים התראות על נשירה, בשפה ברורה"): כל שחקן לכל היותר פעם בשבוע
   const riskSent = ((await store.get("agentReports/coaches")) || {}).riskSent || {};
@@ -441,7 +450,11 @@ export async function trialCheck(store, wa, now = new Date()) {
   if (!claimed) return "done today";
   const trials = (await store.list("players")).filter((p) => p.trial && p.isActive && !p.deleted);
   if (!trials.length) return "trials: 0";
-  const [groups, attendance, bot] = await Promise.all([store.list("groups"), store.list("attendance"), store.get("agentReports/bot")]);
+  const [groups, attendance, bot] = await Promise.all([
+    store.list("groups"),
+    store.where("attendance", "date", addDays(today, -120), "GREATER_THAN_OR_EQUAL"),
+    store.get("agentReports/bot"),
+  ]);
   const items = bot?.trialAsk?.items || [];
   const fresh = [], dropped = [], dropIds = new Set();
   for (const p of trials) {
