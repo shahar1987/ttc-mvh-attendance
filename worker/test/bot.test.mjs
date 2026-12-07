@@ -1241,6 +1241,20 @@ globalThis.ghFail = false;
 assert.equal(await dispatchEvening(genv, store, il("2026-11-03T20:00:00Z")), "not now");
 assert.equal(await dispatchEvening(genv, store, il("2026-11-03T19:50:00Z")), "autosend", "נכשל — מנסה שוב ברבע השעה הבא");
 
+// הסורק היומי: ה-worker מפעיל פעם ביום מ-07:00 שעון ישראל
+const { dispatchMorningScan } = await import("../src/dispatch.js");
+put("agentReports/bot", {});
+dispatches.length = 0;
+assert.equal(await dispatchMorningScan(env, store, il("2026-12-07T05:10:00Z")), "not now", "בלי טוקן");
+assert.equal(await dispatchMorningScan(genv, store, il("2026-12-07T04:50:00Z")), "not now", "06:50");
+assert.equal(await dispatchMorningScan(genv, store, il("2026-12-07T05:10:00Z")), "scan");
+assert.deepEqual(dispatches.map((d) => d.body), [{ ref: "main", inputs: { agent: "scan" } }]);
+assert.equal(await dispatchMorningScan(genv, store, il("2026-12-07T15:00:00Z")), "already", "פעם ביום");
+globalThis.ghFail = true;
+await assert.rejects(dispatchMorningScan(genv, store, il("2026-12-08T05:10:00Z")), /GitHub dispatch/);
+globalThis.ghFail = false;
+assert.equal(await dispatchMorningScan(genv, store, il("2026-12-08T05:25:00Z")), "scan", "נכשל — מנסה שוב");
+
 // 4ב. cron כל רבע שעה: חלק שנכשל לא עוצר את האחרים, והשגיאה נרשמת ב-lastCronError
 put("agentReports/bot", { outboxQueue: [{ id: "o4", from: "supervisor", at: "2026-10-05T07:00:00.000Z", text: "🛡️ בדיקה" }] });
 globalThis.ghFail = true;

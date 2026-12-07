@@ -12,6 +12,11 @@ const db = firestore();
 const today = israelToday();
 // 13 שבועות אחורה מספיקים לכל החישובים (סכנת נשירה משווה ל-12 השבועות האחרונים)
 const from = addDays(today, -91);
+// ה-worker מפעיל את הסורק בבוקר; ה-cron המאוחר של GitHub לא שולח דוח שני באותו יום
+if (process.env.GITHUB_EVENT_NAME === "schedule" && (await db.collection("agentReports").doc(`scan-${today}`).get()).exists) {
+  console.log("scan: already ran today");
+  process.exit(0);
+}
 
 const [players, groups, attendance, sync, ignores, cancellations] = await Promise.all([
   loadAll(db, "players"),

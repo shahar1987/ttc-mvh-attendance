@@ -15,7 +15,7 @@ import { INBOX_TOOL_DEFS, MEMORY_TOOL_DEFS, makeMemoryTools, makeInboxTools, inb
 import { FILE_TAP, fileButtons, readFile } from "./files.js";
 import { MESSAGE_TOOL_DEFS, makeMessageTools, sendDue, queueToolReminders, ensureTemplates, ensureWebhook, staffNames, teamNote } from "./messages.js";
 import { drainQueue, outboxMap, keyOf } from "./queue.js";
-import { dispatchEvening, dispatchWorkflows, failedRuns } from "./dispatch.js";
+import { dispatchEvening, dispatchMorningScan, dispatchWorkflows, failedRuns } from "./dispatch.js";
 import { campaignRoute, dailyDashboard, dashboardRoute, dashboardLoginUrl, feedRoute } from "./dashboard.js";
 import { joinRoute } from "./join.js";
 import { cards, staleTap, closeTap, approveAllCard, ledgerTap, openCards, openNote, photoTarget, PLAN_KEY } from "./open.js";
@@ -829,6 +829,7 @@ async function everyQuarter(env) {
     dailyDashboard(env, store, ORIGIN || env.PUBLIC_URL, (text) => tell(store, wa, "dashboard", text, "הדשבורד התעדכן")),
     dispatchWorkflows(env, store),
     dispatchEvening(env, store),
+    dispatchMorningScan(env, store),
     failedRuns(env, store).then(async ({ lines, ids }) => {
       if (lines.length) await tell(store, wa, "github", `❌ *נכשל ב-GitHub:*\n${lines.join("\n")}`, `נכשל ב-GitHub: ${summary(lines)}`);
       if (ids) await store.merge("agentReports/bot", { reportedRuns: ids });
