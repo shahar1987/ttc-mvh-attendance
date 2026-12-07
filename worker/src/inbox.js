@@ -42,7 +42,9 @@ export function planReply(bot, text, now = Date.now()) {
   if (!plan?.text?.includes(PLAN_HEADER) || now - new Date(plan.at).getTime() > 7 * 24 * 3600 * 1000) return null;
   const t = text.trim();
   if (/^שינוי\s*\d+/.test(t)) return "change";
-  if (/^(מאושר|מאשרת?)(?![א-ת])/.test(t) && !(bot.planApprovedAt > plan.at)) return "approve";
+  const approvesPlan = /^(מאושר|מאשרת?)(?![א-ת])/.test(t)
+    || (APPROVAL.test(t) && /(?:^|\s)(?:מאושר|מאשרת?|אשר)(?![א-ת])/.test(t) && /(חבילה|תוכנית|פוסטים|פרסום|פרסומים|השבוע|חנוכה)/.test(t));
+  if (approvesPlan && !(bot.planApprovedAt > plan.at)) return "approve";
   return null;
 }
 // סגירת מעגל: אילו לחיצות צריכות דיווח תוצאה מהמשימה. מרחיבים משימה אחת בכל פעם, אחרי שהפרומפט שלה מדווח

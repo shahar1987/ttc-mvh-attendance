@@ -372,7 +372,7 @@ for (const p of ["groups/g7", "players/p7", "groups/g8", "players/p8"]) docs.del
   await toCoach(db(env), waConfig(env), { name: "שחר", phone: "0500000000" }, "סיכום", { lastOwnerMsgAt: "2000-01-01T00:00:00Z" });
   assert.equal(sent.at(-1).template.name, "agent_alert", "מחוץ לחלון — תבנית הבעלים");
   assert.equal(sent.length, n3 + 2);
-  // ✓✓ המאמן קרא — הבעלים מקבל עדכון, פעם אחת
+  // ✓✓ המאמן קרא — לא מציפים את הבעלים בעדכוני "קרא/ה" (שקט כשהכול תקין, 7.12)
   const st = JSON.stringify({ entry: [{ changes: [{ value: { statuses: [{ id: "w", status: "read" }] } }] }] });
   const sig = { "x-hub-signature-256": "sha256=" + createHmac("sha256", env.META_APP_SECRET).update(st).digest("hex") };
   for (let i = 0; i < 2; i++) {
@@ -381,8 +381,7 @@ for (const p of ["groups/g7", "players/p7", "groups/g8", "players/p8"]) docs.del
     await Promise.all(w);
   }
   const reads = sent.filter((b) => JSON.stringify(b).includes("קרא/ה"));
-  assert.equal(reads.length, 1, "עדכון קריאה אחד בלבד");
-  assert.match(JSON.stringify(reads[0]), /יוסי קרא\/ה: סיכום אימון בוגרים/);
+  assert.equal(reads.length, 0, "עדכוני קריאה מושתקים כשהכול תקין");
   // ❌ הודעה שקיבלה ✓ אבל לא נמסרה — הבעלים מקבל את הסיבה, פעם אחת
   {
     const { watchReads } = await import("../src/reminders.js");
@@ -452,7 +451,8 @@ for (const p of ["groups/g7", "players/p7", "groups/g8", "players/p8"]) docs.del
   assert.equal(await morningGreetings(env, db(env), waConfig(env), gem, am(5)), "morning: יוסי ✓, רון: אין טלפון שמור", "רון בלי טלפון, ערב בוטל");
   const m = sent.slice(n3).filter((b) => b.type === "template" && b.template.name === "coach_notice");
   assert.equal(m.length, 1);
-  assert.match(JSON.stringify(sent.slice(n3).at(-1)), /תזכורת הבוקר לאימון.*יוסי ✓, רון: אין טלפון שמור/, "הבעלים מקבל אישור למי נשלח");
+  assert.match(JSON.stringify(sent.slice(n3).at(-1)), /תזכורת הבוקר לאימון.*רון: אין טלפון שמור/, "הבעלים מקבל התראה רק על התקלה (רון בלי טלפון)");
+  assert.ok(!JSON.stringify(sent.slice(n3).at(-1)).includes("יוסי ✓"), "לא מציפים את הבעלים במי שקיבל תקין");
   assert.equal(m[0].template.components[0].parameters[1].text, "בוקר טוב יוסי! 😎 היום נוער ובוגרים ב-16:00, יאללה!");
   assert.equal(await morningGreetings(env, db(env), waConfig(env), gem, am(6)), "done today");
   // Gemini השמיט שעה — נוסח קבוע עם כל הפרטים
@@ -461,10 +461,12 @@ for (const p of ["groups/g7", "players/p7", "groups/g8", "players/p8"]) docs.del
   const n4 = sent.length;
   await morningGreetings(env, db(env), waConfig(env), gem, am(5));
   assert.equal(sent.slice(n4).find((b) => b.type === "template").template.components[0].parameters[1].text, "בוקר טוב יוסי! ☀️ תזכורת: היום יש אימון — נוער, בוגרים ב-16:00. שיהיה יום מעולה 🏓");
-  // מאמן מחליף שהבעלים השתיק (agentReports/coaches.quiet) — לא מקבל ולא מופיע כבעיה
+  // מאמן מחליף שהבעלים השתיק (agentReports/coaches.quiet) — לא מקבל ולא מופיע כבעיה, וגם הבעלים לא מקבל הודעה כי אין תקלות
   docs.get("agentReports/bot").morningGreetings = "";
   put("agentReports/coaches", { quiet: ["u2"] });
+  const n4b = sent.length;
   assert.equal(await morningGreetings(env, db(env), waConfig(env), gem, am(5)), "morning: יוסי ✓");
+  assert.ok(!sent.slice(n4b).some((b) => b.to === "972500000000"), "שקט לבעלים כשכל המאמנים קיבלו תקין");
   docs.delete("agentReports/coaches");
   docs.delete("cancellations/c1");
 }
@@ -488,7 +490,7 @@ for (const p of ["groups/g7", "players/p7", "groups/g8", "players/p8"]) docs.del
   const m = sent.slice(n5).filter((b) => b.type === "template" && b.template.name === "coach_notice" && b.to === "972501234567");
   assert.equal(m.length, 1);
   assert.match(m[0].template.components[0].parameters[1].text, /^בוקר טוב יוסי, .*היעדרות.* שעוד לא נשלחו \(.*בוגרים.*\)\. אפשר לשלוח מכאן בלחיצה: https:\/\/shahar1987/);
-  assert.match(JSON.stringify(sent.slice(n5).at(-1)), /תזכורת למאמנים על הודעות היעדרות/, "הבעלים מקבל סיכום");
+  assert.ok(!sent.slice(n5).some((b) => b.to === "972500000000"), "שקט לבעלים כשתזכורת היעדרות למאמן יצאה תקין");
   assert.equal(await parentMsgNag(on, db(env), waConfig(env), mon("09")), "done today");
   docs.delete("players/n1");
   for (const d of ["2026-10-01", "2026-10-04"]) { docs.delete(`attendance/${d}_g5_n1`); docs.delete(`attendance/${d}_g5_n2`); }

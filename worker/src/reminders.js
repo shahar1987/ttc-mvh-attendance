@@ -253,11 +253,13 @@ async function report(store, wa, hits) {
       for (const { phone, who, text } of queued) pend[phone] = [...(pend[phone] || []), { who, text, at: new Date().toISOString() }].slice(-5);
       return { pendingDelivery: pend };
     });
+  // שקט כשהכול תקין (החלטת הבעלים 7.12): לא מציפים ב-"✓✓ קרא/ה" — מדווחים לבעלים רק על כשלי מסירה
+  const failed = hits.filter((h) => h.s.status !== "read");
+  if (!failed.length) return hits;
   const bot = (await store.get("agentReports/bot")) || {};
-  const text = hits
+  const text = failed
     .map((h) => {
       const { who, what, phone, s } = h;
-      if (s.status === "read") return `✓✓ ${who} קרא/ה: ${what}`;
       const e = s.errors?.[0] || {};
       const later = queued.includes(h) ? `\n⏳ תישלח אליו אוטומטית ברגע שיכתוב משהו לשולה` : "";
       return `❌ ההודעה ל${who} לא נמסרה: ${what}\nסיבה: ${WHY[e.code] || e.error_data?.details || e.title || "לא ידוע"} (${e.code || "?"})${later}${phone ? `\nלשליחה ידנית: ${waLink(phone, h.text || "")}` : ""}`;
@@ -348,11 +350,12 @@ export async function morningGreetings(env, store, wa, gemini, now = new Date())
     }
   }
   if (Object.keys(watch).length) await watchReads(store, watch, now);
-  // הבעלים רוצה לדעת בכל פעם שהתזכורת יצאה, ולמי
-  if (out.length) {
+  // מדווחים לבעלים רק כשיש תקלה (אין טלפון או שליחה שנכשלה) — שקט כשהכול יצא תקין (7.12)
+  const problems = out.filter((x) => !x.endsWith("✓"));
+  if (problems.length) {
     const bot = (await store.get("agentReports/bot")) || {};
-    const list = out.join(", ");
-    await notifyOwner(wa, { lastOwnerMsgAt: bot.lastOwnerMsgAt, text: `☀️ שלחתי את תזכורת הבוקר לאימון: ${list}`, template: "agent_alert", templateParam: `תזכורת הבוקר לאימון נשלחה: ${list}` });
+    const list = problems.join(", ");
+    await notifyOwner(wa, { lastOwnerMsgAt: bot.lastOwnerMsgAt, text: `⚠️ תזכורת הבוקר לאימון — לא נשלחה לכולם: ${list}`, template: "agent_alert", templateParam: `תקלה בתזכורת הבוקר לאימון: ${list}` });
   }
   return `morning: ${out.join(", ") || "no coaches today"}`;
 }
@@ -416,10 +419,12 @@ export async function parentMsgNag(env, store, wa, now = new Date()) {
   }
   if (Object.keys(watch).length) await watchReads(store, watch, now);
   if (Object.keys(riskDone).length) await store.update("agentReports/coaches", (cur) => ({ riskSent: { ...(cur.riskSent || {}), ...riskDone } }));
-  if (out.length) {
+  // מדווחים לבעלים רק כשיש תקלה בשליחה למאמן — שקט כשהכול יצא תקין (7.12)
+  const problems = out.filter((x) => !x.endsWith("✓"));
+  if (problems.length) {
     const bot = (await store.get("agentReports/bot")) || {};
-    const list = out.join(", ");
-    await notifyOwner(wa, { lastOwnerMsgAt: bot.lastOwnerMsgAt, text: `📨 תזכורת למאמנים על הודעות היעדרות ונשירה: ${list}`, template: "agent_alert", templateParam: `תזכורת הודעות היעדרות למאמנים: ${list}` });
+    const list = problems.join(", ");
+    await notifyOwner(wa, { lastOwnerMsgAt: bot.lastOwnerMsgAt, text: `⚠️ תקלה בתזכורת למאמנים על הודעות היעדרות ונשירה: ${list}`, template: "agent_alert", templateParam: `תקלה בתזכורת למאמנים: ${list}` });
   }
   return `nag: ${out.join(", ") || "nothing pending"}`;
 }
