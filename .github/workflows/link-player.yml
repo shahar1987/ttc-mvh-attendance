@@ -1,0 +1,34 @@
+name: Link player across groups (manual)
+
+# scripts/link_player.mjs — מחבר שני כרטיסים של אותו שחקן בשתי קבוצות. מקבל רק מזהי מסמכים.
+on:
+  workflow_dispatch:
+    inputs:
+      from_id:
+        description: "מזהה הכרטיס הוותיק (עם הטלפון)"
+        required: true
+      to_id:
+        description: "מזהה הכרטיס החדש"
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  link:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - name: Install dependencies
+        working-directory: agents
+        run: npm ci --no-audit --no-fund
+      - name: Link
+        env:
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+          FROM_ID: ${{ inputs.from_id }}
+          TO_ID: ${{ inputs.to_id }}
+        run: node scripts/link_player.mjs

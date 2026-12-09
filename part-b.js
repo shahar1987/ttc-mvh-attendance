@@ -458,6 +458,18 @@ function it({ groups: t, users: s, players: a, readOnly: RO }) {
         setBusyReassign(null);
       }
     },
+    // ארכיון: הקבוצה יורדת מהמסכים היומיים בלי לגעת בשחקנים ובנוכחות, ואפשר להחזיר אותה בכל רגע
+    toggleArchive = async (o) => {
+      let arch = o.isActive === false;
+      if (!(await askConfirm(arch ? `להחזיר את "${o.name}" לפעילות?` : `להעביר את "${o.name}" לארכיון? הקבוצה תרד מהמסכים, וכל הנוכחות והשחקנים שלה נשמרים. אפשר להחזיר אותה מכאן בכל רגע.`, { yes: arch ? "כן, להחזיר" : "כן, לארכיון" })))
+        return;
+      n("");
+      try {
+        await O(S(P, "groups", o.id), { isActive: arch });
+      } catch (h) {
+        n("השינוי נכשל: " + h.message);
+      }
+    },
     m = async (o) => {
       let x = a.filter((h) => h.groupId === o.id && h.isActive && !h.deleted);
       if (
@@ -585,20 +597,29 @@ function it({ groups: t, users: s, players: a, readOnly: RO }) {
     e.createElement(
       "div",
       { className: "flex flex-col gap-2.5 lg:grid lg:grid-cols-2" },
-      t.map((o) => {
+      [...t].sort((g1, g2) => (g1.isActive === false) - (g2.isActive === false)).map((o) => {
         let x = groupCoachLabel(o, s),
+          arch = o.isActive === false,
           h = a.filter((u) => u.groupId === o.id && u.isActive && !u.deleted).length;
         return e.createElement(
           "div",
           {
             key: o.id,
             className:
-              "bg-white rounded-xl border border-slate-200 px-4 py-3.5 flex items-center gap-2",
+              "rounded-xl border px-4 py-3.5 flex items-center gap-2 " + (arch ? "bg-slate-50 border-dashed border-slate-300" : "bg-white border-slate-200"),
           },
           !RO &&
           e.createElement(
             "div",
             { className: "flex items-center gap-1 shrink-0" },
+            e.createElement(
+              "button",
+              {
+                onClick: () => toggleArchive(o),
+                className: "h-8 px-2.5 rounded-full text-xs font-semibold " + (arch ? "bg-emerald-50 text-emerald-700" : "bg-slate-100 text-slate-600"),
+              },
+              arch ? "להחזיר" : "לארכיון",
+            ),
             e.createElement(
               "button",
               {
@@ -625,8 +646,9 @@ function it({ groups: t, users: s, players: a, readOnly: RO }) {
             { className: "flex-1 text-right" },
             e.createElement(
               "div",
-              { className: "font-semibold text-blue-950" },
+              { className: "font-semibold " + (arch ? "text-slate-500" : "text-blue-950") },
               o.name,
+              arch ? " \xB7 בארכיון" : "",
             ),
             e.createElement(
               "div",
@@ -4721,7 +4743,12 @@ function Q() {
     n = excludeCancelled(olderAtt.length ? olderAtt.concat(rawAttendance) : rawAttendance, cancellations),
     // ילד בניסיון (trial) מופיע רק במסך הסימון ובספר הטלפונים; הדשבורד, הדוחות, הקבוצות והתשלומים לא רואים אותו
     trialIds = new Set(c.filter((p) => p.trial).map((p) => p.id)),
-    statPlayers = trialIds.size ? c.filter((p) => !trialIds.has(p.id)) : c,
+    statAllPlayers = trialIds.size ? c.filter((p) => !trialIds.has(p.id)) : c,
+    // 9.12: קבוצה בארכיון (isActive:false, למשל מחנה חנוכה) יורדת מהמסכים היומיים; הנתונים נשארים, והיא מופיעה בדוחות ובניהול קבוצות
+    archivedIds = new Set(i.filter((g) => g.isActive === false).map((g) => g.id)),
+    liveGroups = archivedIds.size ? i.filter((g) => !archivedIds.has(g.id)) : i,
+    liveC = archivedIds.size ? c.filter((p) => !archivedIds.has(p.groupId)) : c,
+    statPlayers = archivedIds.size ? statAllPlayers.filter((p) => !archivedIds.has(p.groupId)) : statAllPlayers,
     // היעדרות מוצדקת (excused — מחלה וכו') לא נספרת: לא באחוזים, לא בהודעות להורים ולא ב"לא מגיעים"
     statAtt = onlyHeldTrainings(n).filter((r) => !r.excused && !trialIds.has(r.playerId)),
     // שגיאת האזנה לנוכחות: לא נותנים לסמן ולשמור על בסיס נתונים חסרים
@@ -5020,8 +5047,8 @@ function Q() {
         { ref: screenRef, className: "desk-screen" },
       m === "dashboard" &&
         e.createElement(OwnerBoard, {
-          players: c,
-          groups: i,
+          players: liveC,
+          groups: liveGroups,
           owner: !!(r && canDo(s, "payments")),
           onEditPlayer: openEditPlayer,
           onOpenPayments: () => goToScreen("payments"),
@@ -5035,7 +5062,7 @@ function Q() {
         m === "dashboard" &&
         e.createElement(st, {
           users: l,
-          groups: i,
+          groups: liveGroups,
           players: statPlayers,
           attendance: statAtt,
           onOpenAddPlayer: openAddPlayer,
@@ -5050,12 +5077,12 @@ function Q() {
         }),
       (canDo(s, "manageGroups") || vw) &&
         m === "groups" &&
-        e.createElement(it, { groups: i, users: l, players: statPlayers, readOnly: vw }),
+        e.createElement(it, { groups: i, users: l, players: statAllPlayers, readOnly: vw }),
       canDo(s, "phonebook") &&
         m === "phonebook" &&
         e.createElement(lt, {
-          players: c,
-          groups: i,
+          players: liveC,
+          groups: liveGroups,
           onEditPlayer: vw ? null : openEditPlayer,
         }),
       canDo(s, "reports") &&
@@ -5065,7 +5092,7 @@ function Q() {
           initialPick: reportPick,
           groups: i,
           users: l,
-          players: statPlayers,
+          players: statAllPlayers,
           attendance: statAtt,
           // דוח יומי מראה גם היעדרות מוצדקת, שלא נספרת בשאר הדוחות
           dailyAttendance: onlyHeldTrainings(n).filter((r) => !trialIds.has(r.playerId)),
@@ -5074,18 +5101,18 @@ function Q() {
         }),
       canDo(s, "payments") &&
         m === "payments" &&
-        e.createElement(PaymentsScreen, { players: statPlayers, groups: i, readOnly: vw }),
+        e.createElement(PaymentsScreen, { players: statPlayers, groups: liveGroups, readOnly: vw }),
       r &&
         m === "permissions" &&
-        e.createElement(ot, { users: l, groups: i, currentUserId: s.id, uid: t?.uid }),
-      r && m === "join" && e.createElement(JoinScreen, { groups: i, players: c }),
+        e.createElement(ot, { users: l, groups: liveGroups, currentUserId: s.id, uid: t?.uid }),
+      r && m === "join" && e.createElement(JoinScreen, { groups: liveGroups, players: c }),
       canDo(s, "manageGroups") &&
         !vw &&
         m === "import" &&
-        e.createElement(ImportScreen, { groups: i, players: c }),
+        e.createElement(ImportScreen, { groups: liveGroups, players: c }),
       m === "after" &&
         e.createElement(PostTrainingScreen, {
-          groups: i,
+          groups: liveGroups,
           players: statPlayers,
           attendance: statAtt,
           onWhatsapp: vw ? null : openWhatsapp,
@@ -5094,7 +5121,7 @@ function Q() {
       m === "attendance" &&
         e.createElement(mt, {
           profile: s,
-          groups: i,
+          groups: liveGroups,
           players: statPlayers,
           attendance: statAtt,
           rosterPlayers: c,
@@ -5131,14 +5158,14 @@ function Q() {
       }),
       playerModal &&
         e.createElement(at, {
-          groups: i,
+          groups: liveGroups,
           players: c,
           player: playerModal.player,
           defaultGroupId: playerModal.groupId,
           trial: playerModal.trial,
           allowedGroupIds: r || canDo(s, "manageGroups")
             ? null
-            : i.filter((G2) => isGroupCoach(G2, s.id)).map((G2) => G2.id),
+            : liveGroups.filter((G2) => isGroupCoach(G2, s.id)).map((G2) => G2.id),
           // כל מאמן מוחק שחקנים בקבוצות שלו; הסינון לפי קבוצה בכרטיס השחקן
           canDelete: !0,
           onClose: () => setPlayerModal(null),
