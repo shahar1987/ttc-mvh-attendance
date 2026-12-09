@@ -1951,21 +1951,30 @@ function ReportPlayer({ players, groups, attendance, pick }) {
     [endDate, setEndDate] = b(E()),
     player = players.find((p) => p.id === playerId),
     _pk = j(() => void (pick && pick.id && setPlayerId(pick.id)), [pick]),
+    // 9.12: שחקן בכמה קבוצות הוא כמה מסמכים (אותו שם+טלפון, playerPersonKey) — הדוח מאחד את כולם
+    pKey = player ? playerPersonKey(player) : "",
+    ids = new Set(players.filter((p) => p.id === playerId || (pKey && playerPersonKey(p) === pKey)).map((p) => p.id)),
+    myGroups = [...new Set(players.filter((p) => ids.has(p.id)).map((p) => p.groupId))],
     records = attendance
       .filter(
         (rec) =>
-          rec.playerId === playerId && rec.date >= startDate && rec.date <= endDate,
+          ids.has(rec.playerId) && rec.date >= startDate && rec.date <= endDate,
       )
       .sort((a, c) => c.date.localeCompare(a.date)),
     presentCount = records.filter((r) => r.status === "Present").length,
     pct = records.length > 0 ? Math.round((presentCount / records.length) * 100) : null,
     groupName = (groupId) => groups.find((g) => g.id === groupId)?.name || "—",
+    byGroup = [...new Set([...myGroups, ...records.map((r) => r.groupId)])].map((gid) => {
+      let rs = records.filter((r) => r.groupId === gid),
+        here = rs.filter((r) => r.status === "Present").length;
+      return { gid, of: rs.length, here, pct: rs.length ? Math.round((here / rs.length) * 100) : null };
+    }),
     doc = (() => {
       let streak = 0,
         byMonth = {},
         lastHere = records.find((r) => r.status === "Present"),
         groupRecs = attendance.filter(
-          (r) => player && r.groupId === player.groupId && r.date >= startDate && r.date <= endDate,
+          (r) => player && myGroups.includes(r.groupId) && r.date >= startDate && r.date <= endDate,
         ),
         groupPct = groupRecs.length
           ? Math.round((groupRecs.filter((r) => r.status === "Present").length / groupRecs.length) * 100)
@@ -1993,12 +2002,21 @@ function ReportPlayer({ players, groups, attendance, pick }) {
           { label: "ממוצע הקבוצה", value: groupPct === null ? "–" : `${groupPct}%` },
         ],
         highlights: [
-          player ? `קבוצה: ${groupName(player.groupId)}` : "",
+          player ? `${myGroups.length > 1 ? "קבוצות" : "קבוצה"}: ${myGroups.map(groupName).join(", ")}` : "",
           lastHere ? `אימון אחרון שהגיע אליו: ${formatHeDate(lastHere.date)}` : "",
           streak >= 2 ? `${streak} אימונים אחרונים ברצף בלי להגיע` : "",
         ].filter(Boolean),
         note: "היעדרות מוצדקת ואימון שבוטל אינם נספרים.",
         tables: [
+          ...(byGroup.length > 1
+            ? [
+                {
+                  title: "לפי קבוצה",
+                  cols: [{ h: "קבוצה" }, { h: "מפגשים", center: !0 }, { h: "הגיע", center: !0 }, { h: "לא הגיע", center: !0 }, { h: "נוכחות", pct: !0, bar: !0 }],
+                  rows: byGroup.map((x) => [groupName(x.gid), x.of, x.here, x.of - x.here, x.pct === null ? "–" : reportPct(x.pct)]),
+                },
+              ]
+            : []),
           {
             title: "לפי חודש",
             cols: [{ h: "חודש" }, { h: "מפגשים", center: !0 }, { h: "הגיע", center: !0 }, { h: "לא הגיע", center: !0 }, { h: "נוכחות", pct: !0, bar: !0 }],
@@ -2078,6 +2096,24 @@ function ReportPlayer({ players, groups, attendance, pick }) {
           pct === null ? "—" : `${pct}%`,
         ),
       ),
+      byGroup.length > 1 &&
+        e.createElement(
+          "div",
+          { className: "bg-white rounded-xl border border-slate-200 divide-y divide-slate-100" },
+          byGroup.map((x) =>
+            e.createElement(
+              "div",
+              { key: x.gid, className: "px-4 py-2.5 flex items-center justify-between gap-2 text-sm" },
+              e.createElement("span", { className: "text-blue-950 font-medium" }, groupName(x.gid)),
+              e.createElement("span", { className: "text-slate-500" }, `הגיע ${x.here} מתוך ${x.of}`),
+              e.createElement(
+                "span",
+                { className: `font-bold ${x.pct === null ? "text-slate-400" : x.pct >= 75 ? "text-emerald-700" : x.pct >= 50 ? "text-amber-700" : "text-red-700"}` },
+                x.pct === null ? "—" : `${x.pct}%`,
+              ),
+            ),
+          ),
+        ),
       records.length === 0
         ? e.createElement(
             "p",
