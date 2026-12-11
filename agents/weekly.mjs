@@ -4,7 +4,7 @@ import { firestore, loadAll, heartbeat } from "./lib/firebase.mjs";
 import { addDays, israelToday } from "./lib/analysis.mjs";
 import { randomUUID } from "node:crypto";
 import admin from "firebase-admin";
-import { weeklySummary, coachMessages, weeklyHealth, weeklyChanges } from "./lib/weekly.mjs";
+import { weeklySummary, coachMessages, weeklyHealth, weeklyChanges, waitDelivery } from "./lib/weekly.mjs";
 import { tellOwner } from "./lib/owner.mjs";
 import { waConfig, sendTemplate } from "./lib/whatsapp.mjs";
 
@@ -67,7 +67,7 @@ console.log(`weekly: ${JSON.stringify(counts)}, coaches queued: ${items.length}`
 await db.collection("agentReports").doc("weekly").set({ date: today, createdAt: new Date().toISOString(), text, counts, ...(preview ? {} : { coachFacts: nowFacts }) }, { merge: true });
 await tellOwner(db, { agent: "weekly", text, templateParam: "הסיכום השבועי של המועדון מחכה לך" });
 
-// אישור מסירה: ה-worker מוציא את התור כל רבע שעה. מחכים עד 50 דקות (הודעה אחת למדריך בכל ריצה של השרת, כל רבע שעה) שכל ההודעות יצאו, ומודיעים לבעלים בכל מקרה —
+// אישור מסירה: ה-worker מוציא את התור כל רבע שעה (הודעה אחת למדריך בכל ריצה). מחכים כל עוד התור מתקדם (waitDelivery), ומודיעים לבעלים בכל מקרה —
 // "נשלח" או "לא יצא", כדי שלא יהיה ניחוש. ✓✓ קרא מגיע אחר כך מה-worker, לכל מדריך שפותח (אם אישורי קריאה פעילים אצלו).
 if (!preview && items.length && wa) {
   await tellOwner(db, {
@@ -78,19 +78,15 @@ if (!preview && items.length && wa) {
   if (direct.failed.length) process.exitCode = 1;
 } else if (!preview && items.length) {
   const ids = new Set(items.map((x) => x.id));
-  let left = items.length;
-  for (let i = 0; i < 50 && left; i++) {
-    await new Promise((r) => setTimeout(r, 60_000));
-    const q = (await db.collection("agentReports").doc("bot").get()).data()?.outboxQueue || [];
-    left = q.filter((x) => ids.has(x.id)).length;
-  }
-  const sent = items.length - left;
-  console.log(`::notice::weekly delivery sent=${sent} stuck=${left}`);
-  await tellOwner(db, {
-    agent: "weekly",
-    text: left ? `❗ הסיכום השבועי למדריכים: ${sent} יצאו, ${left} עדיין לא יצאו אחרי 50 דקות — השרת של שולה לא מוציא את התור. אבדוק את זה.` : `✅ הסיכום השבועי נשלח לכל ${sent} המדריכים. תקבל עדכון כשכל אחד קורא.`,
-    templateParam: left ? "הסיכום השבועי למדריכים לא יצא במלואו" : "הסיכום השבועי נשלח לכל המדריכים",
-  });
-  if (left) process.exitCode = 1;
+  const read = async () => (await db.collection("agentReports").doc("bot").get()).data()?.outboxQueue || [];
+  const { sent, left, errored, stalled } = await waitDelivery({ ids, read });
+  console.log(`::notice::weekly delivery sent=${sent} left=${left} errored=${errored} stalled=${stalled}`);
+  const text = !left
+    ? `✅ הסיכום השבועי נשלח לכל ${sent} המדריכים. תקבל עדכון כשכל אחד קורא.`
+    : stalled
+      ? `❗ הסיכום השבועי למדריכים: ${sent} יצאו, ${left} לא יצאו${errored ? " — השליחה נכשלה, השרת ינסה שוב" : " — התור לא זז יותר מחצי שעה"}. אבדוק את זה.`
+      : `⏳ הסיכום השבועי למדריכים: ${sent} יצאו, ${left} עוד בתור ויוצאות ברבע השעה הקרוב (הודעה אחת בכל רבע שעה).`;
+  await tellOwner(db, { agent: "weekly", text, templateParam: !left ? "הסיכום השבועי נשלח לכל המדריכים" : stalled ? "הסיכום השבועי למדריכים לא יצא במלואו" : "הסיכום השבועי למדריכים בדרך" });
+  if (stalled) process.exitCode = 1;
 }
 await heartbeat(db, "weekly");

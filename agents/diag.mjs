@@ -35,6 +35,8 @@ if (process.env.DIAG_FIX === "1") {
   console.log(`::notice::fix removed=${removed}`);
 }
 console.log(`::notice::queue=${q.length} lastCronError=${age(bot.lastCronError?.at)} lastCoachError=${age(bot.lastCoachError?.at)} lastOwnerMsg=${age(bot.lastOwnerMsgAt)}`);
+// מתי יצאה ההודעה האחרונה של הסיכום השבועי למדריכים (ה-worker רושם ב-outbox כשנשלחה)
+if (bot.outbox?.["weekly-coach"]?.at) console.log(`::notice::lastWeeklyCoachSent=${age(bot.outbox["weekly-coach"].at)} ago (${bot.outbox["weekly-coach"].at})`);
 for (const x of q) console.log(`::notice::item from=${x.from} to=${x.to ? "yes" : "owner"} age=${age(x.at)} attempts=${x.attempts || 0} claimed=${age(x.claimedAt)} template=${x.template || "-"}`);
 if (bot.lastCronError) console.log(`::notice::cronError ${clean(bot.lastCronError.message)}`);
 if (bot.lastCoachError) console.log(`::notice::coachError ${clean(bot.lastCoachError.message)}`);

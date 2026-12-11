@@ -164,3 +164,24 @@ export function weeklyChanges(prev = {}, now = {}) {
   }
   return lines;
 }
+
+// ⏳ אישור מסירה של הסיכום למדריכים דרך התור. ה-worker מוציא הודעה אחת למדריך בכל ריצה (כל רבע שעה), כך ש-3 מדריכים
+// צריכים 3 ריצות בדיוק. 11.12: חלון קבוע של 50 דקות לא השאיר מרווח — הודעה אחת יצאה אחרי החלון, והריצה סומנה ככישלון
+// והגיעה לשלום כ"השרת לא מוציא את התור". עכשיו מחכים כל עוד התור מתקדם; תקלה = אין התקדמות 35 דקות (יותר משתי ריצות של
+// ה-worker) או ניסיון שליחה שנכשל (attempts). הגענו לתקרה כשהתור עוד זז — זה לא כישלון, השאר יוצאות בריצות הבאות.
+export async function waitDelivery({ ids, read, sleep = (ms) => new Promise((r) => setTimeout(r, ms)), now = () => Date.now(), maxMin = 55, stallMin = 35 }) {
+  const start = now();
+  let left = ids.size;
+  let errored = 0;
+  let lastMove = start;
+  while (left && now() - start < maxMin * 60_000) {
+    await sleep(60_000);
+    const mine = (await read()).filter((x) => x && ids.has(x.id));
+    errored = mine.filter((x) => (x.attempts || 0) > 0).length;
+    if (mine.length < left) lastMove = now();
+    left = mine.length;
+    if (errored || now() - lastMove >= stallMin * 60_000) break;
+  }
+  const sent = ids.size - left;
+  return { sent, left, errored, stalled: Boolean(left) && (errored > 0 || now() - lastMove >= stallMin * 60_000) };
+}

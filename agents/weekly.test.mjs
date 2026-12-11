@@ -131,3 +131,40 @@ test("coach messages: shows whether a player with many absences was contacted", 
   assert.match(m.text, /שחקן x \(\d+ היעדרויות ברצף, נוצר קשר ✓\)/);
   assert.match(m.text, /שחקן y \(\d+ היעדרויות ברצף, עוד לא נוצר קשר\)/);
 });
+
+// ⏳ אישור מסירה (11.12): הודעה שיוצאת אחרי 50 דקות היא לא תקלה כל עוד התור זז
+import { waitDelivery } from "./lib/weekly.mjs";
+const fakeClock = (queueAt) => {
+  let t = 0;
+  return { now: () => t, sleep: async (ms) => void (t += ms), read: async () => queueAt(t / 60_000) };
+};
+test("waitDelivery: כל ההודעות יצאו — לא תקלה", async () => {
+  const ids = new Set(["a", "b", "c"]);
+  const all = [{ id: "a" }, { id: "b" }, { id: "c" }];
+  const c = fakeClock((m) => all.slice(Math.min(3, Math.floor(m / 15))));
+  const r = await waitDelivery({ ids, ...c });
+  assert.deepEqual(r, { sent: 3, left: 0, errored: 0, stalled: false });
+});
+test("waitDelivery: התור זז לאט ונשארה אחת בתקרה — לא תקלה", async () => {
+  const ids = new Set(["a", "b", "c"]);
+  const all = [{ id: "a" }, { id: "b" }, { id: "c" }];
+  // ריצה של ה-worker החמיצה: יוצאות ב-15, 30, 60
+  const c = fakeClock((m) => all.slice((m >= 15) + (m >= 30) + (m >= 60)));
+  const r = await waitDelivery({ ids, ...c });
+  assert.equal(r.left, 1);
+  assert.equal(r.stalled, false);
+});
+test("waitDelivery: התור לא זז 35 דקות — תקלה", async () => {
+  const ids = new Set(["a", "b"]);
+  const c = fakeClock(() => [{ id: "a" }, { id: "b" }, { id: "other" }]);
+  const r = await waitDelivery({ ids, ...c });
+  assert.equal(r.sent, 0);
+  assert.equal(r.stalled, true);
+});
+test("waitDelivery: שליחה שנכשלה (attempts) — תקלה מיד", async () => {
+  const ids = new Set(["a"]);
+  const c = fakeClock((m) => [{ id: "a", attempts: m >= 15 ? 1 : 0 }]);
+  const r = await waitDelivery({ ids, ...c });
+  assert.equal(r.errored, 1);
+  assert.equal(r.stalled, true);
+});
