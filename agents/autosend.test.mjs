@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { plan, parseMarks, welcomeText, CUTOFF, deliver, chunks, LIMIT } from "./autosend.mjs";
+import { plan, parseMarks, welcomeText, CUTOFF, deliver, chunks, LIMIT, waSender } from "./autosend.mjs";
 import { absenceTemplate, renderTemplate, TEMPLATES } from "./templates.mjs";
 
 const groups = [
@@ -287,4 +287,29 @@ test("welcome text never carries a link or address that a coach typed into a nam
   const t = welcomeText({ name: "נועה לוי http://evil.example/x", parentName: "אמא@evil.example", gender: "f" }, groups[0]);
   assert.doesNotMatch(t, /evil|http|:\/\/|@/);
   assert.match(t, /שנועה לוי הצטרפה/);
+});
+
+// 11.12: קריאת התוצאה מהשולח שנכשלה כל הזמן נבלעה, ואחרי 35 דקות נשאר רק "לא החזיר תוצאה" בלי סיבה
+test("waSender.send: a result that can't be read says why when it times out", async () => {
+  const real = globalThis.fetch;
+  globalThis.fetch = async (url, init = {}) =>
+    init.method === "POST" ? new Response(null, { status: 204 }) : new Response("{}", { status: 401 });
+  try {
+    const wa = waSender("t", async () => {});
+    await assert.rejects(wa.send([{ key: "k", to: "x", text: "y" }]), (e) => e.unknown === true && /35 דקות/.test(e.message) && /401/.test(e.message));
+  } finally {
+    globalThis.fetch = real;
+  }
+});
+
+test("waSender.send: a result that is just not there yet keeps the plain timeout message", async () => {
+  const real = globalThis.fetch;
+  globalThis.fetch = async (url, init = {}) =>
+    init.method === "POST" ? new Response(null, { status: 204 }) : new Response("{}", { status: 404 });
+  try {
+    const wa = waSender("t", async () => {});
+    await assert.rejects(wa.send([{ key: "k", to: "x", text: "y" }]), (e) => e.message === "השולח לא החזיר תוצאה תוך 35 דקות");
+  } finally {
+    globalThis.fetch = real;
+  }
 });

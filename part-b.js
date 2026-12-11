@@ -1306,8 +1306,11 @@ function ot({ users: t, groups: s, currentUserId: a, uid: uid }) {
         { merge: !0 },
       ),
     );
-    batch.commit().catch(() => {
-      permSeedRef.current = !1;
+    // 11.12: כישלון כאן היה נבלע בשקט, והמשתמשים נשארו בלי הרשאות כתובות (המסכים שלהם נחסמים בשרת).
+    // ניסיון חוזר רק בכניסה הבאה למסך: שמירה שנדחתה מחזירה את הרשימה, וניסיון מיידי היה נכנס ללולאה
+    batch.commit().catch((err) => {
+      console.warn("permissions migration failed:", err);
+      i("שמירת ההרשאות של " + missing.length + " משתמשי צוות נכשלה: " + (err.code || err.message) + ". אנסה שוב בכניסה הבאה למסך; אם זה חוזר, הם עלולים לא לראות מסכים שמותרים להם.");
     });
   }, [t]);
   let permRow = (u) =>
@@ -2224,8 +2227,13 @@ function PaymentsScreen({ players: t, groups: s, readOnly: RO }) {
           batch.set(S(P, "system", "paymentLinksSeeded"), {
             seededAt: new Date().toISOString(),
           });
-          batch.commit().catch(() => {});
-        });
+          // 11.12: בלי זה, כישלון השאיר את הטבלה ריקה בלי שאף אחד ידע. ניסיון חוזר רק בכניסה הבאה למסך,
+          // כי שמירה שנדחתה מחזירה את המסך לריק — ניסיון מיידי היה נכנס ללולאה של הודעות
+          batch.commit().catch((err) => {
+            console.warn("payment mappings seed failed:", err);
+            askNotice("שמירת טבלת המסלולים והקישורים לתשלום נכשלה: " + (err.code || err.message) + ". אנסה שוב בכניסה הבאה למסך התשלומים.");
+          });
+        }).catch((err) => console.warn("payment mappings seed check failed:", err));
       }
       // השלמה של קישורי ההרשמה והמחירים לטבלה שכבר נזרעה בלי השדות האלה, ושל
       // שורות מסלול שחסרו בה לגמרי. רצה פעם אחת לכל גרסה (PAYMENT_LINKS_VERSION)
@@ -2264,8 +2272,12 @@ function PaymentsScreen({ players: t, groups: s, readOnly: RO }) {
             version: PAYMENT_LINKS_VERSION,
             seededAt: new Date().toISOString(),
           });
-          batch.commit().catch(() => {});
-        });
+          // 11.12: בלי זה, כישלון השאיר את הודעות "לא שילם" בלי קישור הרשמה ומחיר, ואף אחד לא ידע
+          batch.commit().catch((err) => {
+            console.warn("payment links update failed:", err);
+            askNotice("עדכון הקישורים והמחירים לתשלום נכשל: " + (err.code || err.message) + ". הודעות התשלום עלולות לצאת בלי קישור עד שזה יעבור. אנסה שוב בכניסה הבאה.");
+          });
+        }).catch((err) => console.warn("payment links check failed:", err));
       }
     });
     return unsub;
@@ -3593,7 +3605,10 @@ function re({
           ]);
           srvDay = {};
           snap.docs.forEach((d) => (srvDay[d.data().playerId] = d.data()));
-        } catch (e2) {}
+        } catch (e2) {
+          // לא עוצרים את המאמן: ממשיכים עם מה שכבר נטען במכשיר. רק משאירים עקבות במקום לבלוע בשקט
+          console.warn("attendance server check skipped:", e2 && (e2.code || e2.message));
+        }
         if (
           !srvDay &&
           LE &&

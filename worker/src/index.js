@@ -704,7 +704,10 @@ async function runCron(env, cron) {
 async function cronError(env, e) {
   try {
     await db(env).merge("agentReports/bot", { lastCronError: { at: new Date().toISOString(), message: String(e?.message || e).slice(0, 500) } });
-  } catch {}
+  } catch (e2) {
+    // 11.12: אם גם רישום השגיאה נכשל, לפחות שיופיע ביומן של ה-worker (wrangler tail) ולא ייעלם
+    console.error("cron failed and could not be recorded:", String(e?.message || e).slice(0, 200), "/", String(e2?.message || e2).slice(0, 200));
+  }
 }
 
 // פעם ביום: המפקח, ובדיקה שכל תבניות הוואטסאפ הוגשו ל-Meta
