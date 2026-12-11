@@ -103,3 +103,16 @@ test("workflow alert: same key at most once per 6 hours", async () => {
   assert.equal(db.docs["agentReports/bot"].outboxQueue.length, 3);
   assert.equal(db.docs["agentReports/bot"].alertsSent["alert-backup"], "2026-10-05T16:01:00.000Z");
 });
+
+// 📥 reportHere (11.12): הדיווח השבועי נשמר ל-Claude Duet ולא נכנס לתור הוואטסאפ
+import { reportHere } from "./lib/owner.mjs";
+test("reportHere שומר ב-bot.weeklyReport בלי outboxQueue", async () => {
+  const writes = [];
+  const db = { collection: () => ({ doc: () => ({ set: async (v, o) => writes.push([v, o]) }) }) };
+  const r = await reportHere(db, { date: "2026-12-11", status: "ok", text: "סיכום", delivery: { sent: 3, left: 0 } });
+  assert.equal(writes.length, 1);
+  assert.deepEqual(Object.keys(writes[0][0]), ["weeklyReport"]);
+  assert.equal(writes[0][0].weeklyReport.status, "ok");
+  assert.ok(r.at);
+  assert.equal(writes[0][0].outboxQueue, undefined);
+});

@@ -80,3 +80,13 @@ export async function enqueueAlertOnce(db, { key, text }, { now = new Date(), ..
   await botDoc(db).set({ alertsSent: { [key]: now.toISOString() } }, { merge: true });
   return "queued";
 }
+
+// 📥 דיווח לבעלים ב-Claude Duet במקום בוואטסאפ (11.12, שלום: "להעביר לכאן"). נשמר ב-agentReports/bot.<field>;
+// ה-worker מעתיק אותו ל-state של shula-tools (מפתח weekly_report), ומשם סבב הבוקר וסיכום הערב ב-Claude Duet קוראים אותו.
+// at משתנה בכל כתיבה, וכך ה-worker יודע שיש גרסה חדשה להעתיק.
+export async function reportHere(db, { field = "weeklyReport", date, status, text, delivery = null, run = null }) {
+  const report = { at: new Date().toISOString(), date, status, text: String(text || "").slice(0, 6000), delivery, run };
+  await botDoc(db).set({ [field]: report }, { merge: true });
+  console.log(`${field}: saved for Claude Duet (status=${status})`);
+  return report;
+}

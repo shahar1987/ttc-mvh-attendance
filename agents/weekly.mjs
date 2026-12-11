@@ -5,7 +5,7 @@ import { addDays, israelToday } from "./lib/analysis.mjs";
 import { randomUUID } from "node:crypto";
 import admin from "firebase-admin";
 import { weeklySummary, coachMessages, weeklyHealth, weeklyChanges, waitDelivery } from "./lib/weekly.mjs";
-import { tellOwner } from "./lib/owner.mjs";
+import { reportHere } from "./lib/owner.mjs";
 import { waConfig, sendTemplate } from "./lib/whatsapp.mjs";
 
 const db = firestore();
@@ -35,8 +35,8 @@ const { text: summary, counts } = weeklySummary({ players, groups, attendance, c
 const coaches = coachMessages({ players, groups, users, attendance, cancellations, today, quiet });
 const at = new Date().toISOString();
 const items = coaches.map((c) => ({ id: randomUUID(), from: "weekly-coach", key: "weekly-coach", at, to: c.phone, who: c.name, uid: c.uid, text: c.text, template: "club_message", templateParam: c.param }));
-// preview: ההודעות למדריכים מגיעות רק לבעלים, לבדיקה, ואף מדריך לא מקבל כלום
-if (preview) for (const c of coaches) await tellOwner(db, { agent: "weekly-preview", text: `👀 תצוגה מקדימה — כך ${c.name} יקבל:\n\n${c.text}`, templateParam: `תצוגה מקדימה להודעה ל${c.name}` });
+// preview: ההודעות למדריכים מגיעות רק לבעלים (בדיווח ב-Claude Duet), לבדיקה, ואף מדריך לא מקבל כלום
+const previews = preview ? coaches.map((c) => `👀 תצוגה מקדימה — כך ${c.name} יקבל:\n\n${c.text}`) : [];
 // שליחה ישירה מ-GitHub כשיש סודות וואטסאפ — לא תלויה בשרת של שולה (30.10: תור ארוך תקע את השרת). מזהה ההודעה
 // נרשם ב-bot.readWatch, וכך ה-worker עדיין מעדכן את הבעלים "קרא". בלי סודות — דרך התור, כמו קודם.
 const wa = waConfig(process.env);
@@ -60,33 +60,34 @@ const nowFacts = Object.fromEntries(coaches.map((c) => [c.uid, { name: c.name, f
 const changes = last.coachFacts ? weeklyChanges(last.coachFacts, nowFacts) : [];
 const changed = changes.length ? `\n\n🔄 מה השתנה אצל המדריכים מהשבוע שעבר:\n${changes.map((x) => `• ${x}`).join("\n")}` : "";
 const check = health.problems.length || health.notes.length ? `\n\n🩺 בדיקת המערכת:\n${[...health.problems.map((x) => `❗ ${x}`), ...health.notes.map((x) => `• ${x}`)].join("\n")}` : "\n\n🩺 בדיקת המערכת: הכל תקין";
-const text = (preview ? `${summary}\n\n👀 זו תצוגה מקדימה — לא נשלח כלום למדריכים.` : coaches.length ? `${summary}\n\n📨 נשלח סיכום שבועי ל-${coaches.length} מדריכים: ${coaches.map((c) => c.name).join(", ")}. אישור מסירה יגיע תוך כמה דקות.` : summary) + changed + check;
+const text = (preview ? `${summary}\n\n👀 זו תצוגה מקדימה — לא נשלח כלום למדריכים.` : coaches.length ? `${summary}\n\n📨 נשלח סיכום שבועי ל-${coaches.length} מדריכים: ${coaches.map((c) => c.name).join(", ")}. אישור מסירה יגיע כאן כשכל ההודעות יצאו.` : summary) + changed + check;
 console.log(`::notice::weekly coaches=${coaches.length} problems=${health.problems.length} notes=${health.notes.length} preview=${preview}`);
 console.log(`weekly: ${JSON.stringify(counts)}, coaches queued: ${items.length}`);
 // תצוגה מקדימה לא מזיזה את נקודת ההשוואה של השבוע הבא
 await db.collection("agentReports").doc("weekly").set({ date: today, createdAt: new Date().toISOString(), text, counts, ...(preview ? {} : { coachFacts: nowFacts }) }, { merge: true });
-await tellOwner(db, { agent: "weekly", text, templateParam: "הסיכום השבועי של המועדון מחכה לך" });
+// 11.12 (שלום: "להעביר לכאן"): הדיווחים לבעלים לא נשלחים יותר בוואטסאפ — נשמרים ומגיעים ל-Claude Duet (reportHere).
+// ההודעות למדריכים ממשיכות לצאת בוואטסאפ כרגיל.
+const run = process.env.GITHUB_RUN_ID ? `${process.env.GITHUB_SERVER_URL}/${process.env.GITHUB_REPOSITORY}/actions/runs/${process.env.GITHUB_RUN_ID}` : null;
+const report = (status, delivery, note = "") => reportHere(db, { date: today, status, text: [text, ...previews, note].filter(Boolean).join("\n\n"), delivery, run });
+const queued = !preview && items.length && !wa;
+await report(preview ? "preview" : queued ? "pending" : "ok", queued ? { sent: 0, left: items.length } : null);
 
 // אישור מסירה: ה-worker מוציא את התור כל רבע שעה (הודעה אחת למדריך בכל ריצה). מחכים כל עוד התור מתקדם (waitDelivery), ומודיעים לבעלים בכל מקרה —
-// "נשלח" או "לא יצא", כדי שלא יהיה ניחוש. ✓✓ קרא מגיע אחר כך מה-worker, לכל מדריך שפותח (אם אישורי קריאה פעילים אצלו).
+// "נשלח" או "לא יצא", כדי שלא יהיה ניחוש.
 if (!preview && items.length && wa) {
-  await tellOwner(db, {
-    agent: "weekly",
-    text: direct.failed.length ? `❗ הסיכום השבועי למדריכים: נשלח ל-${direct.sent.length}. לא נשלח ל: ${direct.failed.join(", ")}` : `✅ הסיכום השבועי נשלח ישירות לכל ${direct.sent.length} המדריכים: ${direct.sent.join(", ")}. תקבל עדכון כשכל אחד קורא.`,
-    templateParam: direct.failed.length ? "הסיכום השבועי לא נשלח לכל המדריכים" : "הסיכום השבועי נשלח לכל המדריכים",
-  });
-  if (direct.failed.length) process.exitCode = 1;
+  const note = direct.failed.length ? `❗ הסיכום השבועי למדריכים: נשלח ל-${direct.sent.length}. לא נשלח ל: ${direct.failed.join(", ")}` : `✅ הסיכום השבועי נשלח ישירות לכל ${direct.sent.length} המדריכים: ${direct.sent.join(", ")}.`;
+  await report(direct.failed.length ? "failed" : "ok", { sent: direct.sent.length, left: direct.failed.length }, note);
 } else if (!preview && items.length) {
   const ids = new Set(items.map((x) => x.id));
   const read = async () => (await db.collection("agentReports").doc("bot").get()).data()?.outboxQueue || [];
   const { sent, left, errored, stalled } = await waitDelivery({ ids, read });
   console.log(`::notice::weekly delivery sent=${sent} left=${left} errored=${errored} stalled=${stalled}`);
-  const text = !left
-    ? `✅ הסיכום השבועי נשלח לכל ${sent} המדריכים. תקבל עדכון כשכל אחד קורא.`
+  const note = !left
+    ? `✅ הסיכום השבועי נשלח לכל ${sent} המדריכים.`
     : stalled
       ? `❗ הסיכום השבועי למדריכים: ${sent} יצאו, ${left} לא יצאו${errored ? " — השליחה נכשלה, השרת ינסה שוב" : " — התור לא זז יותר מחצי שעה"}. אבדוק את זה.`
       : `⏳ הסיכום השבועי למדריכים: ${sent} יצאו, ${left} עוד בתור ויוצאות ברבע השעה הקרוב (הודעה אחת בכל רבע שעה).`;
-  await tellOwner(db, { agent: "weekly", text, templateParam: !left ? "הסיכום השבועי נשלח לכל המדריכים" : stalled ? "הסיכום השבועי למדריכים לא יצא במלואו" : "הסיכום השבועי למדריכים בדרך" });
-  if (stalled) process.exitCode = 1;
+  // תקלה במסירה לא מכשילה את הריצה: הדיווח (status failed) מגיע ל-Claude Duet כהתראה דחופה, בלי "נכשל ב-GitHub" בוואטסאפ
+  await report(stalled ? "failed" : left ? "pending" : "ok", { sent, left }, note);
 }
 await heartbeat(db, "weekly");

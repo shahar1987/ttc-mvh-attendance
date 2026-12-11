@@ -1,3 +1,10 @@
+## [שוחרר 11.12] 2026-12-11 — הדיווחים של הסוכן השבועי עוברים מהוואטסאפ ל-Claude Duet (שלום: "להעביר לכאן")
+סוג: ✨ קטן (agents/weekly.mjs, agents/alert.mjs, agents/lib/owner.mjs, worker/src/weeklyReport.js, wrangler.toml; בלי נתוני נוכחות, בלי חוקים, בלי מסכים).
+- הסוכן השבועי לא שולח לשלום בוואטסאפ: הסיכום ומצב המסירה נשמרים ב-agentReports/bot.weeklyReport {at, date, status: ok|pending|failed|preview, text, delivery, run}. ההודעות למדריכים יוצאות כרגיל.
+- תקלה במסירה לא מכשילה את הריצה (status failed בדיווח). קריסה של הסוכן: alert.mjs כותב failed לדיווח, לא שולח "סוכן נכשל", ומסמן את הריצה ב-reportedRuns כדי שה-worker לא ישלח "נכשל ב-GitHub".
+- ה-worker (רבע שעה) מעתיק גרסה חדשה ל-state של shula-tools במפתח weekly_report, דרך binding ל-Durable Object של shula-tools (SHULA_AGENT). סבב הבוקר וסיכום הערב ב-Claude Duet קוראים agent_get("weekly_report").
+- בודק: agents 168/168, worker npm test ירוק (weekly-report.test חדש), wrangler dry-run מזהה את SHULA_AGENT, privacy-guard תקין.
+
 ## [שוחרר 11.12] 2026-12-11 — הסיכום השבועי למדריכים: הודעה שיצאה באיחור סומנה ככישלון
 סוג: 🐞 (agents/weekly.mjs + agents/lib/weekly.mjs + agents/diag.mjs; בלי נתונים, בלי חוקים, בלי מסכים). שלום 11.12: "תראה למה זה קרה... אם צריך לתקן תתקן".
 - חוקר: ריצה 48736914260 (weekly, 09:30). הסוכן עבד והכניס 3 הודעות למדריכים לתור. סודות הוואטסאפ לא מוגדרים ב-GitHub, אז השליחה דרך התור של ה-worker — הודעה אחת למדריך בכל ריצה של רבע שעה. החלון היה 50 דקות קבועות = בדיוק 3 ריצות, בלי מרווח. ריצה אחת לא הוציאה הודעה (בלי שגיאה רשומה), ההודעה השלישית יצאה אחרי החלון, והסוכן סימן כישלון ושלח "השרת לא מוציא את התור". diag 09:07: התור ריק, אין lastCoachError ואין failLog חדש — ההודעה יצאה.

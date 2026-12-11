@@ -6,7 +6,9 @@
 // על מפתח חסר (health.<agent>.missingKeyAt מהשעתיים האחרונות) — לא שולחים הודעה שנייה.
 // מדפיס רק את המפתח — בלי פרטים אישיים ביומן הציבורי.
 import { firestore } from "./lib/firebase.mjs";
-import { enqueueAlertOnce } from "./lib/owner.mjs";
+import admin from "firebase-admin";
+import { enqueueAlertOnce, reportHere } from "./lib/owner.mjs";
+import { israelToday } from "./lib/analysis.mjs";
 import { alreadyToldOwner } from "./lib/schedule.mjs";
 
 const key = `alert-${(process.env.ALERT_KEY || "workflow").replace(/[^\w-]/g, "_")}`;
@@ -23,5 +25,16 @@ if (process.env.STEPS) {
   // שמות השלבים שנכשלו בפועל (לא כל מה שתוכנן לרוץ)
   const failed = Object.entries(steps).filter(([, s]) => s?.outcome === "failure").map(([id]) => id);
   if (failed.length) text = text.replace("סוכן נכשל", `סוכן נכשל: ${failed.join(", ")}`);
+  // 11.12 (שלום: "להעביר לכאן"): כישלון של הסוכן השבועי לא נשלח בוואטסאפ. הוא נכנס לדיווח השבועי (status failed),
+  // שמגיע ל-Claude Duet כהתראה דחופה, והריצה מסומנת כ"דווחה" כדי שה-worker לא ישלח עליה "נכשל ב-GitHub"
+  if (failed.length && failed.every((id) => id === "weekly")) {
+    const bot = (await db.collection("agentReports").doc("bot").get()).data() || {};
+    const prev = bot.weeklyReport?.date === israelToday() ? bot.weeklyReport : null;
+    const run = text.match(/https:\S+/)?.[0] || null;
+    await reportHere(db, { date: israelToday(), status: "failed", text: [prev?.text, "❌ הסוכן השבועי נכשל באמצע הריצה. פרטים בריצה ב-GitHub."].filter(Boolean).join("\n\n"), delivery: prev?.delivery || null, run });
+    if (process.env.GITHUB_RUN_ID) await db.collection("agentReports").doc("bot").set({ reportedRuns: admin.firestore.FieldValue.arrayUnion(Number(process.env.GITHUB_RUN_ID)) }, { merge: true });
+    console.log(`${key}: weekly failure saved for Claude Duet — not sent on WhatsApp`);
+    process.exit(0);
+  }
 }
 await enqueueAlertOnce(db, { key, text });

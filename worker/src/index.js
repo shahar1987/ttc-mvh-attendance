@@ -16,6 +16,7 @@ import { FILE_TAP, fileButtons, readFile } from "./files.js";
 import { MESSAGE_TOOL_DEFS, makeMessageTools, sendDue, queueToolReminders, ensureTemplates, templateKey, ensureWebhook, staffNames, teamNote } from "./messages.js";
 import { drainQueue, outboxMap, keyOf } from "./queue.js";
 import { dispatchEvening, dispatchDailyAgents, dispatchWorkflows, failedRuns } from "./dispatch.js";
+import { mirrorWeekly } from "./weeklyReport.js";
 import { campaignRoute, dailyDashboard, dashboardRoute, dashboardLoginUrl, feedRoute } from "./dashboard.js";
 import { joinRoute } from "./join.js";
 import { cards, staleTap, closeTap, approveAllCard, ledgerTap, openCards, openNote, photoTarget, PLAN_KEY } from "./open.js";
@@ -837,7 +838,7 @@ async function everyQuarter(env) {
       return `failed runs: ${lines.length}`;
     }),
     store.get("agentReports/bot").then(async (bot = {}) => {
-      const tasks = [];
+      const tasks = [mirrorWeekly(env, store, bot)];
       const u = unanswered(bot);
       if (u) {
         await store.update("agentReports/bot", (cur) => ({ waiting: Object.fromEntries(Object.entries(cur.waiting || {}).filter(([id]) => !u.ids.includes(id))) }));
