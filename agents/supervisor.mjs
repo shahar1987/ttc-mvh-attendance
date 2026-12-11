@@ -56,6 +56,10 @@ if (process.env.WA_SENDER_TOKEN) {
   const r = await fetch("https://api.github.com/repos/shahar1987/wa-sender/actions/runs?per_page=10&status=completed", {
     headers: { authorization: `Bearer ${process.env.WA_SENDER_TOKEN}`, accept: "application/vnd.github+json", "user-agent": "ttc-supervisor" },
   }).catch(() => null);
+  // 11.12: כשהבדיקה עצמה לא עבדה המפקח היה ממשיך בשקט, ואף אחד לא ידע שהשולח לא נבדק.
+  // טוקן שלא עובד (401/403/404) = המפקח עיוור לשולח עד שמתקנים, ולכן זו בעיה. תקלת רשת רגעית — רק ביומן
+  if (r && [401, 403, 404].includes(r.status)) problems.push(`אי אפשר לבדוק את שולח ההודעות (wa-sender): הטוקן WA_SENDER_TOKEN לא עובד (${r.status})`);
+  else if (!r?.ok) console.log(`::warning title=supervisor::wa-sender check skipped (${r?.status || "network"})`);
   const runs = r?.ok ? ((await r.json()).workflow_runs || []).filter((x) => x.conclusion !== "cancelled") : null;
   if (runs?.length) {
     const lastOk = runs.find((x) => x.conclusion === "success")?.updated_at || bot.waSender?.lastOk || null;

@@ -229,7 +229,7 @@ export async function deliver({ today, messages, noPhone = [], noPhoneTold, requ
 }
 
 const WA_API = "https://api.github.com/repos/shahar1987/wa-sender";
-function waSender(token, sleep = (ms) => new Promise((r) => setTimeout(r, ms))) {
+export function waSender(token, sleep = (ms) => new Promise((r) => setTimeout(r, ms))) {
   const api = (path, init = {}) => fetch(`${WA_API}/${path}`, { ...init, headers: { authorization: `Bearer ${token}`, accept: "application/vnd.github+json", "user-agent": "ttc-autosend", "content-type": "application/json" } });
   const read = async (path) => {
     const r = await api(`contents/${path}`);
@@ -255,15 +255,16 @@ function waSender(token, sleep = (ms) => new Promise((r) => setTimeout(r, ms))) 
       const list = messages.map(({ key, to, text }) => ({ key, to, text }));
       const r = await api("actions/workflows/wa.yml/dispatches", { method: "POST", body: JSON.stringify({ ref: "main", inputs: { mode: "batch", messages: JSON.stringify(list), result: id } }) });
       if (r.status !== 204) throw new Error(`הפעלת השולח נכשלה (${r.status})`);
+      let readErr = null; // 11.12: קריאה שנכשלה הייתה נבלעת, ואחרי 35 דקות נשאר רק "לא החזיר תוצאה" בלי הסיבה
       for (let i = 0; i < 210; i++) { // עד 35 דקות: התור של wa משותף, ובין הודעות יש הפרש אקראי של 20-60 שניות
         await sleep(10000);
-        const res = (await read("pending/last-result.json").catch(() => null))?.json;
+        const res = (await read("pending/last-result.json").then((r) => ((readErr = null), r), (e) => ((readErr = e), null)))?.json;
         if (res?.id === id) {
           if (res.error && !res.sent?.length) throw new Error(res.error);
           return res;
         }
       }
-      throw Object.assign(new Error("השולח לא החזיר תוצאה תוך 35 דקות"), { unknown: true });
+      throw Object.assign(new Error(`השולח לא החזיר תוצאה תוך 35 דקות${readErr ? ` (קריאת התוצאה נכשלה: ${readErr.message})` : ""}`), { unknown: true });
     },
   };
 }
@@ -305,8 +306,9 @@ async function run() {
     console.log(`::notice title=autosend::${res.sent} נשלחו${res.held ? ", מחכה לשלום" : ""}`); // רק מספרים: הריפו ציבורי
     await finish(res.ok, res.note);
   } catch (e) {
-    await tell(`⚠️ ההודעות להורים לא יצאו: ${e.message}`).catch(() => {});
-    await finish(false, e.message).catch(() => {});
+    // 11.12: גם כשההודעה לשלום על הכישלון עצמה נכשלת — משאירים סימן ביומן (בלי תוכן, הריפו ציבורי)
+    await tell(`⚠️ ההודעות להורים לא יצאו: ${e.message}`).catch((x) => console.log(`::warning title=autosend::ההודעה לשלום על הכישלון לא נשלחה (${x.code || x.name})`));
+    await finish(false, e.message).catch((x) => console.log(`::warning title=autosend::סימון הבקשה ככישלון נכשל (${x.code || x.name})`));
     throw e;
   } finally {
     await botRef.set({ autosendLock: null }, { merge: true });
