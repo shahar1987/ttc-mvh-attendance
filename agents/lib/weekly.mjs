@@ -185,3 +185,9 @@ export async function waitDelivery({ ids, read, sleep = (ms) => new Promise((r) 
   const sent = ids.size - left;
   return { sent, left, errored, stalled: Boolean(left) && (errored > 0 || now() - lastMove >= stallMin * 60_000) };
 }
+
+// 11.12: ריצת תצוגה מקדימה באותו יום דרסה את הדיווח של השליחה האמיתית, וסיכום הערב אמר "לא נשלח לאף מדריך" אחרי שכל
+// המדריכים כבר קיבלו. אם כבר יש היום דיווח של שליחה אמיתית, התצוגה המקדימה נשמרת בשדה נפרד ולא נוגעת בו.
+export function previewField(prev, today) {
+  return prev && prev.date === today && prev.status && prev.status !== "preview" ? "weeklyPreview" : "weeklyReport";
+}
