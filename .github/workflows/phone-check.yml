@@ -1,0 +1,60 @@
+name: Phone check
+
+# 📱 מסך סימון הנוכחות בגודל טלפון (Pixel 9 Pro, אייפון, אנדרואיד קטן) — על אמולטור עם נתונים
+# מזויפים בלבד. לא נוגע ב-Firestore האמיתי ולא צריך סודות. רץ ב-PR שנוגע במסכים, או ידנית.
+on:
+  pull_request:
+    paths: ["part-a.js", "part-b.js", "index.html", "tailwind.config.js", "scripts/phone-check.mjs", ".github/workflows/phone-check.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  phone:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - name: Install
+        run: |
+          npm install react@18.3.1 react-dom@18.3.1 lucide-react@0.383.0 firebase@10.12.2 esbuild@0.21.5 tailwindcss@3.4.10 firebase-admin@14.6.0 firebase-tools@14 playwright@1.47.0 http-server@14.1.1 --no-audit --no-fund
+          npx playwright install --with-deps chromium
+
+      # אותה בנייה כמו deploy.yml, עם שני שינויים בעותק הבדיקה בלבד: חיבור לאמולטור, ובלי CSP (שחוסם את 127.0.0.1)
+      - name: Build a test copy pointed at the emulator
+        run: |
+          cat part-a.js part-b.js > bundle.js
+          grep -q 'projectId: "ttcmh-2a752"' bundle.js
+          grep -q 'P = xe(z, { localCache: be({ tabManager: pe() }) });' bundle.js
+          sed -i 's/projectId: "ttcmh-2a752"/projectId: "demo-ttcmh"/' bundle.js
+          sed -i 's|P = xe(z, { localCache: be({ tabManager: pe() }) });|P = xe(z, { localCache: be({ tabManager: pe() }) }); __emuAuth(D, "http://127.0.0.1:9099", { disableWarnings: true }); __emuFs(P, "127.0.0.1", 8181);|' bundle.js
+          { echo 'import { connectAuthEmulator as __emuAuth } from "firebase/auth"; import { connectFirestoreEmulator as __emuFs } from "firebase/firestore";'; cat bundle.js; } > bundle-emu.js
+          mkdir -p site
+          npx esbuild ./bundle-emu.js --bundle --minify --format=esm --outfile=site/app.js
+          printf '@tailwind base;\n@tailwind components;\n@tailwind utilities;\n' > tw-input.css
+          npx tailwindcss -c tailwind.config.js -i tw-input.css -o site/tailwind.css --minify
+          grep -v 'http-equiv="Content-Security-Policy"' index.html > site/index.html
+          cp logo.png manifest.json site/
+          echo '{"emulators":{"firestore":{"host":"127.0.0.1","port":8181},"auth":{"host":"127.0.0.1","port":9099},"ui":{"enabled":false}}}' > phone-firebase.json
+
+      - name: Check the marking screen at phone sizes
+        run: |
+          npx http-server site -p 8080 --silent &
+          sleep 3
+          npx firebase emulators:exec --config phone-firebase.json --only auth,firestore --project demo-ttcmh "node scripts/phone-check.mjs"
+
+      # צילומים של נתונים מזויפים בלבד
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: phone-shots
+          path: phone-shots/
+          retention-days: 7
