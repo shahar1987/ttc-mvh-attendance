@@ -30,7 +30,7 @@ if (import.meta.url === pathToFileURL(process.argv[1]).href) {
   if (!silent && !back && !sex && !String(text || "").trim()) throw new Error("missing text");
   const { firestore, loadAll } = await import("./lib/firebase.mjs");
   const { randomUUID } = await import("node:crypto");
-  const admin = (await import("firebase-admin")).default;
+  const { FieldValue } = await import("firebase-admin/firestore");
   const db = firestore();
   // מין של שחקן, כמו הכפתור באפליקציה (setPlayerGender). שם מלא בלבד, ושחקן אחד פעיל בדיוק
   if (sex) {
@@ -51,7 +51,7 @@ if (import.meta.url === pathToFileURL(process.argv[1]).href) {
     const q = String(to || "").trim();
     const hits = (await loadAll(db, "users")).filter((u) => !u.deleted && q && (u.name === q || (u.name || "").includes(q)));
     if (hits.length !== 1) throw new Error(`quiet: name matches ${hits.length} users (need exactly 1)`);
-    const { arrayUnion, arrayRemove } = admin.firestore.FieldValue;
+    const { arrayUnion, arrayRemove } = FieldValue;
     await db.collection("agentReports").doc("coaches").set({ quiet: back ? arrayRemove(hits[0].id) : arrayUnion(hits[0].id) }, { merge: true });
     console.log(back ? "resume: 1 user gets automatic messages again" : "quiet: 1 user will not get automatic messages");
     process.exit(0);
@@ -59,6 +59,6 @@ if (import.meta.url === pathToFileURL(process.argv[1]).href) {
   const targets = pickCoaches(await loadAll(db, "users"), ids, to);
   const at = new Date().toISOString();
   const items = targets.map((t) => ({ id: randomUUID(), from: "send-coach", key: "send-coach", at, to: t.phone, who: t.name, uid: t.id, text, template: "club_message", templateParam: text }));
-  await db.collection("agentReports").doc("bot").set({ outboxQueue: admin.firestore.FieldValue.arrayUnion(...items) }, { merge: true });
+  await db.collection("agentReports").doc("bot").set({ outboxQueue: FieldValue.arrayUnion(...items) }, { merge: true });
   console.log(`queued ${items.length} for the WhatsApp bot (sent within 15 minutes)`);
 }

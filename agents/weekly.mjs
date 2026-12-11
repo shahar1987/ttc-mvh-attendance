@@ -3,7 +3,7 @@
 import { firestore, loadAll, heartbeat } from "./lib/firebase.mjs";
 import { addDays, israelToday } from "./lib/analysis.mjs";
 import { randomUUID } from "node:crypto";
-import admin from "firebase-admin";
+import { FieldValue } from "firebase-admin/firestore";
 import { weeklySummary, coachMessages, weeklyHealth, weeklyChanges, waitDelivery } from "./lib/weekly.mjs";
 import { reportHere } from "./lib/owner.mjs";
 import { waConfig, sendTemplate } from "./lib/whatsapp.mjs";
@@ -54,7 +54,7 @@ if (!preview && items.length && wa) {
   }
   if (Object.keys(watch).length) await db.collection("agentReports").doc("bot").set({ readWatch: watch }, { merge: true });
   console.log(`::notice::weekly direct sent=${direct.sent.length} failed=${direct.failed.length}`);
-} else if (!preview && items.length) await db.collection("agentReports").doc("bot").set({ outboxQueue: admin.firestore.FieldValue.arrayUnion(...items) }, { merge: true });
+} else if (!preview && items.length) await db.collection("agentReports").doc("bot").set({ outboxQueue: FieldValue.arrayUnion(...items) }, { merge: true });
 // מה השתנה מול השבוע שעבר (בפעם הראשונה אין עם מה להשוות)
 const nowFacts = Object.fromEntries(coaches.map((c) => [c.uid, { name: c.name, facts: c.facts }]));
 const changes = last.coachFacts ? weeklyChanges(last.coachFacts, nowFacts) : [];

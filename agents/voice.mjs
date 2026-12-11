@@ -54,11 +54,11 @@ if (import.meta.url === pathToFileURL(process.argv[1]).href) {
   const bytes = readFileSync(join(dir, "say.ogg"));
   if (bytes.length > MAX_BYTES) throw new Error(`audio too big: ${bytes.length}`);
   const { firestore } = await import("./lib/firebase.mjs");
-  const admin = (await import("firebase-admin")).default;
+  const { FieldValue } = await import("firebase-admin/firestore");
   const db = firestore();
   const id = randomUUID();
   const at = new Date().toISOString();
   await db.collection("agentReports").doc(`voice_${id}`).set({ at, mime: "audio/ogg", b64: bytes.toString("base64") });
-  await db.collection("agentReports").doc("bot").set({ outboxQueue: admin.firestore.FieldValue.arrayUnion(voiceItem({ id, at, text })) }, { merge: true });
+  await db.collection("agentReports").doc("bot").set({ outboxQueue: FieldValue.arrayUnion(voiceItem({ id, at, text })) }, { merge: true });
   console.log(`queued 1 voice note (${bytes.length} bytes, sent within 15 minutes)`);
 }

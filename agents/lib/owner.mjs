@@ -11,7 +11,7 @@
 //   outbox.<key> — מפה, ההודעה האחרונה מכל סוכן, להקשר כשהבעלים עונה (המבנה הקיים: { at, text, how }).
 //                 נכתב כ-merge על שדה אחד בתוך המפה.
 import { randomUUID } from "node:crypto";
-import admin from "firebase-admin";
+import { FieldValue } from "firebase-admin/firestore";
 import { waConfig, notifyOwner } from "./whatsapp.mjs";
 
 const botDoc = (db) => db.collection("agentReports").doc("bot");
@@ -29,7 +29,7 @@ function entry({ agent, text, template, templateParam, how }) {
 }
 
 // מכניס הודעה לתור של ה-worker בלי לנסות לשלוח מכאן
-export async function enqueueOwner(db, { agent, key = agent, text, template = "agent_alert", templateParam }, { arrayUnion = (x) => admin.firestore.FieldValue.arrayUnion(x) } = {}) {
+export async function enqueueOwner(db, { agent, key = agent, text, template = "agent_alert", templateParam }, { arrayUnion = (x) => FieldValue.arrayUnion(x) } = {}) {
   const { how, ...rest } = entry({ agent, text, template, templateParam, how: "queued" });
   const item = { ...rest, key };
   await botDoc(db).set({ outboxQueue: arrayUnion(item), outbox: { [key]: { ...item, how } } }, { merge: true });

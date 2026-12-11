@@ -2,7 +2,8 @@
 // ה-service account עוקף את חוקי Firestore, ולכן האוסף agentReports לא צריך כלל חדש:
 // הכלל האחרון ב-firestore.rules חוסם אותו לגמרי מהאפליקציה, וזה בדיוק מה שרוצים
 // (יש בו שמות וטלפונים).
-import admin from "firebase-admin";
+import { initializeApp, cert } from "firebase-admin/app";
+import { getFirestore, FieldValue } from "firebase-admin/firestore";
 
 let db;
 export function firestore() {
@@ -14,8 +15,8 @@ export function firestore() {
     throw new Error("FIREBASE_SERVICE_ACCOUNT is not valid JSON");
   }
   if (!sa.project_id) throw new Error("missing repository secret FIREBASE_SERVICE_ACCOUNT");
-  admin.initializeApp({ credential: admin.credential.cert(sa) });
-  db = admin.firestore();
+  initializeApp({ credential: cert(sa) });
+  db = getFirestore();
   return db;
 }
 
@@ -27,7 +28,7 @@ export async function loadAll(db, name, query) {
 // סימן חיים לכל סוכן — המפקח בודק אותם כל שעה
 // ריצה מוצלחת מוחקת את דגל "מפתח חסר": בלי זה שולה והמפקח ממשיכים לדווח על מפתח שכבר נוסף (2026-10-25: ANTHROPIC מ-11.10, META_TOKEN מ-10.10)
 export async function heartbeat(db, agent, extra = {}) {
-  const gone = admin.firestore.FieldValue.delete();
+  const gone = FieldValue.delete();
   await db
     .collection("agentReports")
     .doc("health")
