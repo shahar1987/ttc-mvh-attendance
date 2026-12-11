@@ -13,7 +13,7 @@ import { firestore, loadAll } from "../agents/lib/firebase.mjs";
 import { enqueueOwner } from "../agents/lib/owner.mjs";
 
 // firebase-admin מותקן ב-agents/ — אותו מופע ש-firestore() מאתחל (כמו send_push.mjs)
-const admin = createRequire(new URL("../agents/package.json", import.meta.url))("firebase-admin");
+const { getAuth } = createRequire(new URL("../agents/package.json", import.meta.url))("firebase-admin/auth");
 
 const STAFF = ["admin", "coach", "viewer"];
 
@@ -38,7 +38,7 @@ export function ownerText(issues) {
 
 async function main() {
   const db = firestore();
-  const auth = admin.auth();
+  const auth = getAuth();
   const staff = (await loadAll(db, "users")).filter((u) =>
     STAFF.includes(String(u.role || "").trim().toLowerCase()),
   );

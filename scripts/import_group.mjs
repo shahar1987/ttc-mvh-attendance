@@ -7,7 +7,7 @@ import { createRequire } from "node:module";
 import { firestore, loadAll } from "../agents/lib/firebase.mjs";
 import { normalizePhone, israelToday } from "../agents/lib/analysis.mjs";
 
-const admin = createRequire(new URL("../agents/package.json", import.meta.url))("firebase-admin");
+const { FieldValue } = createRequire(new URL("../agents/package.json", import.meta.url))("firebase-admin/firestore");
 
 const spec = JSON.parse(process.env.IMPORT_GROUP_JSON || "null");
 if (!spec?.group?.name || !Array.isArray(spec.players)) throw new Error("missing or invalid IMPORT_GROUP_JSON");
@@ -50,7 +50,7 @@ for (const c of spec.cancellations || []) {
     const dow = new Date(date + "T12:00:00Z").getUTCDay();
     if (!grp || grp.deleted || !(grp.days || []).includes(dow)) { skipped++; continue; }
     await db.collection("cancellations").doc(`${date}_${grp.id}`).set({
-      date, groupId: grp.id, reason: c.reason || "חג", note: c.note || "", cancelledBy: "import_group", createdAt: admin.firestore.FieldValue.serverTimestamp(),
+      date, groupId: grp.id, reason: c.reason || "חג", note: c.note || "", cancelledBy: "import_group", createdAt: FieldValue.serverTimestamp(),
     });
     cancelled++;
   }

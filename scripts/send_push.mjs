@@ -11,7 +11,7 @@ import { pathToFileURL } from "node:url";
 import { firestore, loadAll } from "../agents/lib/firebase.mjs";
 
 // firebase-admin מותקן ב-agents/ — אותו מופע ש-firestore() מאתחל
-const admin = createRequire(new URL("../agents/package.json", import.meta.url))("firebase-admin");
+const { getMessaging } = createRequire(new URL("../agents/package.json", import.meta.url))("firebase-admin/messaging");
 
 export const BOARD_URL = "https://shahar1987.github.io/ttc-club-board/";
 // לכל היותר 20000, הוותיקים קודם: createdAt נקבע בשרת (request.time), ולכן הצפה של טוקנים
@@ -62,7 +62,7 @@ export async function sendPush(db, data) {
   const n = { sent: 0, failed: 0, removed: 0 };
   for (let i = 0; i < tokens.length; i += CHUNK) {
     const chunk = tokens.slice(i, i + CHUNK);
-    const res = await admin.messaging().sendEachForMulticast({
+    const res = await getMessaging().sendEachForMulticast({
       tokens: chunk,
       data,
       webpush: { headers: { Urgency: "high", TTL: "86400" } },
