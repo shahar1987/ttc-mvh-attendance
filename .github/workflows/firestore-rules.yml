@@ -60,13 +60,22 @@ jobs:
     steps:
       - uses: actions/checkout@v5
         with:
-          fetch-depth: 2
+          fetch-depth: 0
 
-      # push שלא נגע בקובץ הכללים (למשל רק בבדיקות) לא פורס כלום
+      # push שלא נגע בקובץ הכללים (למשל רק בבדיקות) לא פורס כלום.
+      # משווים מול מה שהיה ב-main לפני ה-push (event.before) ולא רק מול הקומיט האחרון:
+      # push עם כמה קומיטים שבו הכללים השתנו בקומיט מוקדם היה מדלג על הפריסה בשקט.
+      # בלי before תקין (ענף חדש, היסטוריה ששוכתבה) — פורסים, ליתר ביטחון.
       - name: Did firestore.rules change?
         id: changed
+        env:
+          BEFORE: ${{ github.event.before }}
         run: |
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ] || git diff --name-only HEAD~1 HEAD | grep -qx 'firestore.rules'; then
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            echo "yes=1" >> "$GITHUB_OUTPUT"
+          elif [ -z "$BEFORE" ] || ! git cat-file -e "$BEFORE^{commit}" 2>/dev/null; then
+            echo "yes=1" >> "$GITHUB_OUTPUT"
+          elif git diff --name-only "$BEFORE" HEAD | grep -qx 'firestore.rules'; then
             echo "yes=1" >> "$GITHUB_OUTPUT"
           fi
 

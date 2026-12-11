@@ -639,6 +639,73 @@ await t('קישור תשלום רק לאתר של המתנ"ס', async () => {
   await assertSucceeds(deleteDoc(doc(as('payer'), 'paymentMappings/okUrl')));
 });
 
+// ===== בדיקת אבטחה 11.12.2026: אוספים ומקרים שעוד לא נבדקו =====
+await env.withSecurityRulesDisabled(async (c) => {
+  const d = c.firestore();
+  await setDoc(doc(d, 'users/msgr'), { role: 'Coach', name: 'מאמן עם הודעות', permissions: ['sendMessages'] });
+  await setDoc(doc(d, 'cancellations/cA'), { groupId: 'gA', date: '2026-12-20' });
+  await setDoc(doc(d, 'cancellations/cB'), { groupId: 'gB', date: '2026-12-20' });
+  await setDoc(doc(d, 'announcements/an1'), { authorUid: 'admin1', text: 'הודעה' });
+  await setDoc(doc(d, 'reminders/r1'), { text: 'תזכורת' });
+  await setDoc(doc(d, 'adminTasks/t1'), { text: 'משימה' });
+  await setDoc(doc(d, 'auditLog/l1'), { at: 'x' });
+  await setDoc(doc(d, 'system/boardOwner'), { hash: 'abc' });
+  await setDoc(doc(d, 'system/paymentSnapshot'), { at: 'x' });
+});
+
+console.log('\n— משתמשים: אין העלאת הרשאות עצמית —');
+await t('מאמן לא הופך את עצמו למנהל', () => assertFails(updateDoc(doc(as('coachA'), 'users/coachA'), { role: 'Admin' })));
+await t('צופה לא הופך את עצמו למאמן', () => assertFails(updateDoc(doc(as('viewer1'), 'users/viewer1'), { role: 'Coach' })));
+await t('משתמש כן מעדכן רק את טוקן ההתראות של עצמו', () => assertSucceeds(updateDoc(doc(as('coachA'), 'users/coachA'), { fcmToken: 'tok' })));
+await t('טוקן התראות יחד עם תפקיד — נחסם', () => assertFails(updateDoc(doc(as('coachA'), 'users/coachA'), { fcmToken: 'tok2', role: 'Admin' })));
+await t('לא מעדכן טוקן התראות של משתמש אחר', () => assertFails(updateDoc(doc(as('coachA'), 'users/coachB'), { fcmToken: 'tok' })));
+await t('מאמן לא יוצר משתמש חדש', () => assertFails(setDoc(doc(as('coachA'), 'users/newStaff'), { role: 'Admin', name: 'x' })));
+await t('מאמן לא מוחק משתמש', () => assertFails(deleteDoc(doc(as('coachA'), 'users/coachB'))));
+await t('זר מחובר לא קורא שחקנים ונוכחות', async () => { await assertFails(getDocs(collection(stranger(), 'players'))); await assertFails(getDocs(collection(stranger(), 'attendance'))); await assertFails(getDoc(doc(stranger(), 'players/p1'))); });
+await t('בלי התחברות לא קוראים שחקנים, נוכחות ומשתמשים', async () => { await assertFails(getDoc(doc(anon(), 'players/p1'))); await assertFails(getDocs(collection(anon(), 'attendance'))); await assertFails(getDocs(collection(anon(), 'users'))); });
+
+console.log('\n— קבוצות —');
+await t('מאמן כן עורך את שם הקבוצה שלו', () => assertSucceeds(updateDoc(doc(as('coachA'), 'groups/gA'), { name: 'קבוצה א חדשה' })));
+await t('מאמן לא מוסיף מאמן לקבוצה שלו', () => assertFails(updateDoc(doc(as('coachA'), 'groups/gA'), { coachIds: ['coachA', 'coachB'] })));
+await t('מאמן לא מעביר את הקבוצה שלו למאמן אחר', () => assertFails(updateDoc(doc(as('coachA'), 'groups/gA'), { coachId: 'coachB' })));
+await t('מאמן לא משתלט על קבוצה של אחר', () => assertFails(updateDoc(doc(as('coachA'), 'groups/gB'), { coachIds: ['coachB', 'coachA'] })));
+await t('מאמן לא יוצר ולא מוחק קבוצה', async () => { await assertFails(setDoc(doc(as('coachA'), 'groups/gNew'), { name: 'x', coachId: 'coachA' })); await assertFails(deleteDoc(doc(as('coachA'), 'groups/gB'))); });
+await t('צופה שנשאר ב-coachIds לא עורך את הקבוצה', () => assertFails(updateDoc(doc(as('viewerCoach'), 'groups/gV'), { name: 'x' })));
+
+console.log('\n— שחקנים של קבוצה אחרת —');
+await t('מאמן לא יוצר שחקן בקבוצה של אחר', () => assertFails(setDoc(doc(as('coachA'), 'players/inB'), { name: 'ילד', groupId: 'gB', isActive: true })));
+await t('מאמן לא עורך שחקן בקבוצה של אחר', () => assertFails(updateDoc(doc(as('coachA'), 'players/p2'), { parentPhone: '0500000099' })));
+await t('בעל הרשאת תשלומים לא משנה טלפון של שחקן', () => assertFails(updateDoc(doc(as('payer'), 'players/p1'), { parentPhone: '0500000098' })));
+await t('מאמן לא מוחק רשומת נוכחות', () => assertFails(deleteDoc(doc(as('coachA'), A1))));
+
+console.log('\n— ביטולי אימונים —');
+await t('מאמן כן מבטל אימון בקבוצה שלו', () => assertSucceeds(setDoc(doc(as('coachA'), 'cancellations/cA2'), { groupId: 'gA', date: '2026-12-21' })));
+await t('מאמן לא מבטל אימון בקבוצה של אחר', () => assertFails(setDoc(doc(as('coachA'), 'cancellations/cB2'), { groupId: 'gB', date: '2026-12-21' })));
+await t('מאמן לא מעביר ביטול שלו לקבוצה אחרת', () => assertFails(updateDoc(doc(as('coachA'), 'cancellations/cA'), { groupId: 'gB' })));
+await t('מאמן לא מוחק ביטול של קבוצה אחרת', () => assertFails(deleteDoc(doc(as('coachA'), 'cancellations/cB'))));
+await t('מאמן כן מחזיר אימון שביטל בקבוצה שלו', () => assertSucceeds(deleteDoc(doc(as('coachA'), 'cancellations/cA2'))));
+await t('בלי התחברות לא קוראים ביטולים', () => assertFails(getDocs(collection(anon(), 'cancellations'))));
+
+console.log('\n— הודעות המועדון —');
+await t('בעל הרשאת הודעות כן כותב הודעה בשמו', () => assertSucceeds(setDoc(doc(as('msgr'), 'announcements/an2'), { authorUid: 'msgr', text: 'שלום' })));
+await t('לא כותב הודעה בשם של מישהו אחר', () => assertFails(setDoc(doc(as('msgr'), 'announcements/an3'), { authorUid: 'admin1', text: 'מזויף' })));
+await t('מאמן בלי הרשאת הודעות לא כותב', () => assertFails(setDoc(doc(as('coachB'), 'announcements/an4'), { authorUid: 'coachB', text: 'x' })));
+await t('לא עורך ולא מוחק הודעה של אחר', async () => { await assertFails(updateDoc(doc(as('msgr'), 'announcements/an1'), { text: 'שונה' })); await assertFails(deleteDoc(doc(as('msgr'), 'announcements/an1'))); });
+await t('לא משנה את הכותב של הודעה שלו לאחר', () => assertFails(updateDoc(doc(as('msgr'), 'announcements/an2'), { authorUid: 'admin1' })));
+await t('בלי התחברות לא קוראים הודעות', () => assertFails(getDocs(collection(anon(), 'announcements'))));
+
+console.log('\n— תזכורות, משימות מנהל ויומן —');
+await t('מאמן לא קורא ולא כותב תזכורות', async () => { await assertFails(getDocs(collection(as('coachA'), 'reminders'))); await assertFails(setDoc(doc(as('coachA'), 'reminders/r2'), { text: 'x' })); });
+await t('מנהל כן קורא תזכורות', () => assertSucceeds(getDocs(collection(as('admin1'), 'reminders'))));
+await t('מאמן לא קורא ולא כותב משימות מנהל', async () => { await assertFails(getDocs(collection(as('coachA'), 'adminTasks'))); await assertFails(setDoc(doc(as('coachA'), 'adminTasks/t2'), { text: 'x' })); });
+await t('אף אחד לא משנה או מוחק את היומן, גם לא מנהל', async () => { await assertFails(updateDoc(doc(as('admin1'), 'auditLog/l1'), { at: 'y' })); await assertFails(deleteDoc(doc(as('admin1'), 'auditLog/l1'))); await assertFails(getDocs(collection(as('coachA'), 'auditLog'))); });
+
+console.log('\n— מסמך הבעלים במערכת —');
+await t('בעל הרשאת תשלומים לא קורא את system/boardOwner', () => assertFails(getDoc(doc(as('payer'), 'system/boardOwner'))));
+await t('בעל הרשאת תשלומים לא כותב את system/boardOwner', () => assertFails(setDoc(doc(as('payer'), 'system/boardOwner'), { hash: 'mine' })));
+await t('בעל הרשאת תשלומים לא דורס מסמך מערכת שהסקריפט כותב', () => assertFails(setDoc(doc(as('payer'), 'system/paymentSnapshot'), { at: 'fake' })));
+await t('מאמן בלי הרשאת תשלומים לא קורא מסמכי מערכת', () => assertFails(getDoc(doc(as('coachA'), 'system/paymentSync'))));
+
 console.log('\n— אוסף לא מוכר —');
 await t('עותק צפייה של תחרות: כל אחד קורא מסמך בודד, רק מי שמנהל תחרויות כותב', async () => {
   await assertSucceeds(setDoc(doc(as('coachA'), 'tournamentsPublic/t1'), { state: '{}', name: 'מחנה' }));

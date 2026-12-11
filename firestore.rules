@@ -284,7 +284,12 @@ service cloud.firestore {
       allow read: if hasProfile();
       allow create: if hasPerm('sendMessages')
         && request.resource.data.get('authorUid', '') == request.auth.uid;
-      allow update, delete: if isAdmin()
+      // בעדכון הכותב לא מעביר את ההודעה לשם של מישהו אחר (בדיקת אבטחה 11.12.2026)
+      allow update: if isAdmin()
+        || (hasPerm('sendMessages')
+            && resource.data.get('authorUid', '') == request.auth.uid
+            && request.resource.data.get('authorUid', '') == request.auth.uid);
+      allow delete: if isAdmin()
         || (hasPerm('sendMessages')
             && resource.data.get('authorUid', '') == request.auth.uid);
     }
