@@ -17,7 +17,7 @@ const [src, out] = process.argv.slice(2);
 let h = fs.readFileSync(src, 'utf8');
 const m = [...h.matchAll(/<script type="module">([\s\S]*?)<\/script>/g)];
 if (m.length !== 1) { console.error('expected one inline module script'); process.exit(1); }
-h = h.replace('__INLINE_SCRIPT_HASH__', 'sha256-' + crypto.createHash('sha256').update(m[0][1]).digest('base64'));
+h = h.replaceAll('__INLINE_SCRIPT_HASH__', 'sha256-' + crypto.createHash('sha256').update(m[0][1]).digest('base64'));
 // רק בעותק הבדיקה: האמולטור יושב על 127.0.0.1 בפורטים אחרים
 if (!/connect-src /.test(h)) { console.error('no connect-src in CSP'); process.exit(1); }
 h = h.replace('connect-src ', 'connect-src http://127.0.0.1:9099 http://127.0.0.1:8181 ws://127.0.0.1:8181 ');
