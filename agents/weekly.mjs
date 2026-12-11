@@ -4,7 +4,7 @@ import { firestore, loadAll, heartbeat } from "./lib/firebase.mjs";
 import { addDays, israelToday } from "./lib/analysis.mjs";
 import { randomUUID } from "node:crypto";
 import { FieldValue } from "firebase-admin/firestore";
-import { weeklySummary, coachMessages, weeklyHealth, weeklyChanges, waitDelivery } from "./lib/weekly.mjs";
+import { weeklySummary, coachMessages, weeklyHealth, weeklyChanges, waitDelivery, previewField } from "./lib/weekly.mjs";
 import { reportHere } from "./lib/owner.mjs";
 import { waConfig, sendTemplate } from "./lib/whatsapp.mjs";
 
@@ -63,12 +63,14 @@ const check = health.problems.length || health.notes.length ? `\n\n🩺 בדיק
 const text = (preview ? `${summary}\n\n👀 זו תצוגה מקדימה — לא נשלח כלום למדריכים.` : coaches.length ? `${summary}\n\n📨 נשלח סיכום שבועי ל-${coaches.length} מדריכים: ${coaches.map((c) => c.name).join(", ")}. אישור מסירה יגיע כאן כשכל ההודעות יצאו.` : summary) + changed + check;
 console.log(`::notice::weekly coaches=${coaches.length} problems=${health.problems.length} notes=${health.notes.length} preview=${preview}`);
 console.log(`weekly: ${JSON.stringify(counts)}, coaches queued: ${items.length}`);
-// תצוגה מקדימה לא מזיזה את נקודת ההשוואה של השבוע הבא
-await db.collection("agentReports").doc("weekly").set({ date: today, createdAt: new Date().toISOString(), text, counts, ...(preview ? {} : { coachFacts: nowFacts }) }, { merge: true });
+// הרשומה הזו היא של שליחה אמיתית בלבד: תצוגה מקדימה לא כותבת אותה, כדי שלא תסמן "כבר רץ היום" ולא תדרוס את הסיכום שנשלח
+if (!preview) await db.collection("agentReports").doc("weekly").set({ date: today, createdAt: new Date().toISOString(), text, counts, coachFacts: nowFacts }, { merge: true });
 // 11.12 (שלום: "להעביר לכאן"): הדיווחים לבעלים לא נשלחים יותר בוואטסאפ — נשמרים ומגיעים ל-Claude Duet (reportHere).
 // ההודעות למדריכים ממשיכות לצאת בוואטסאפ כרגיל.
 const run = process.env.GITHUB_RUN_ID ? `${process.env.GITHUB_SERVER_URL}/${process.env.GITHUB_REPOSITORY}/actions/runs/${process.env.GITHUB_RUN_ID}` : null;
-const report = (status, delivery, note = "") => reportHere(db, { date: today, status, text: [text, ...previews, note].filter(Boolean).join("\n\n"), delivery, run });
+// תצוגה מקדימה לא דורסת דיווח של שליחה אמיתית מאותו יום (previewField)
+const field = preview ? previewField(bot.weeklyReport, today) : "weeklyReport";
+const report = (status, delivery, note = "") => reportHere(db, { field, date: today, status, text: [text, ...previews, note].filter(Boolean).join("\n\n"), delivery, run });
 const queued = !preview && items.length && !wa;
 await report(preview ? "preview" : queued ? "pending" : "ok", queued ? { sent: 0, left: items.length } : null);
 

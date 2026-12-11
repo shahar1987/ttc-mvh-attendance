@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { weeklySummary } from "./lib/weekly.mjs";
+import { weeklySummary, previewField } from "./lib/weekly.mjs";
 
 // שישי 30.10.2026; השבוע = ראשון 25.10 עד היום
 const today = "2026-10-30";
@@ -167,4 +167,14 @@ test("waitDelivery: שליחה שנכשלה (attempts) — תקלה מיד", asy
   const r = await waitDelivery({ ids, ...c });
   assert.equal(r.errored, 1);
   assert.equal(r.stalled, true);
+});
+
+test("weekly preview: never overwrites today's real report", () => {
+  const today = "2026-12-11";
+  assert.equal(previewField({ date: today, status: "ok" }, today), "weeklyPreview");
+  assert.equal(previewField({ date: today, status: "pending" }, today), "weeklyPreview");
+  assert.equal(previewField({ date: today, status: "failed" }, today), "weeklyPreview");
+  assert.equal(previewField({ date: today, status: "preview" }, today), "weeklyReport");
+  assert.equal(previewField({ date: "2026-12-04", status: "ok" }, today), "weeklyReport");
+  assert.equal(previewField(undefined, today), "weeklyReport");
 });
