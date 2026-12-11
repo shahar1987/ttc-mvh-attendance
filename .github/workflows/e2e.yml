@@ -1,0 +1,47 @@
+name: Marking test (practice data)
+
+# בדיקה אוטומטית של מסך סימון הנוכחות: מאמן נכנס בטלפון, מסמן "לא הגיע", שומר,
+# ובמאגר התרגול נשמרו הרשומות לפי החוזה. רצה מול אמולטור מקומי בלבד —
+# בלי סודות ובלי גישה לפרויקט האמיתי.
+on:
+  pull_request:
+    paths: [part-a.js, part-b.js, index.html, firestore.rules, firebase.json, tailwind.config.js, 'e2e/**', .github/workflows/e2e.yml]
+  push:
+    branches: [main]
+    paths: [part-a.js, part-b.js, index.html, firestore.rules, firebase.json, tailwind.config.js, 'e2e/**', .github/workflows/e2e.yml]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: e2e-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  marking:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Install
+        working-directory: e2e
+        run: npm ci --no-audit --no-fund && npx playwright install --with-deps chromium
+      - name: Run the marking test
+        working-directory: e2e
+        run: npm test
+      - name: Screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: marking-screens
+          path: e2e/out
+          if-no-files-found: ignore
+          retention-days: 7

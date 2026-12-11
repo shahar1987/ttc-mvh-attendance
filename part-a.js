@@ -52,6 +52,7 @@ import {
   waitForPendingWrites as fsWaitPending,
   terminate as fsTerminate,
   clearIndexedDbPersistence as fsClearCache,
+  connectFirestoreEmulator as fsEmulator,
 } from "firebase/firestore";
 import {
   onAuthStateChanged as Le,
@@ -69,6 +70,7 @@ import {
   getAuth as me,
   setPersistence as ue,
   browserLocalPersistence as ce,
+  connectAuthEmulator as authEmulator,
 } from "firebase/auth";
 import {
   initializeFirestore as xe,
@@ -105,9 +107,19 @@ try {
     localStorage.setItem("authMigrated", "1");
   }
 } catch {}
+// בדיקת הסימון האוטומטית (e2e.yml) מריצה את האפליקציה מול אמולטור מקומי, עם נתוני תרגול.
+// נדלק רק בכתובת 127.0.0.1 עם ?emulator — באתר החי (github.io) אין לזה שום השפעה.
+var EMU =
+  typeof location < "u" &&
+  location.hostname === "127.0.0.1" &&
+  new URLSearchParams(location.search).has("emulator");
+EMU && (B.projectId = "demo-ttcmh");
 var z = de(B, AN),
   D = me(z),
   P = xe(z, { localCache: be({ tabManager: pe() }) });
+EMU &&
+  (authEmulator(D, "http://127.0.0.1:9099", { disableWarnings: !0 }),
+  fsEmulator(P, "127.0.0.1", 8181));
 ue(D, ce).catch((t) => {
   console.warn("Auth persistence not available:", t);
 });
@@ -117,7 +129,7 @@ typeof navigator < "u" && navigator.storage?.persist?.().catch(() => {});
 try {
   // דגל חדש: מכשירים שסימנו את oldCacheFlushed נטשו את המטמון הישן בלי למחוק אותו,
   // ושמות הילדים והטלפונים נשארו בו. הם עוברים כאן פעם אחת נוספת ומוחקים אותו.
-  if (typeof window < "u" && !localStorage.getItem("oldCacheCleared")) {
+  if (typeof window < "u" && !EMU && !localStorage.getItem("oldCacheCleared")) {
     let o = de(B);
     me(o);
     let op = xe(o, { localCache: be({ tabManager: pe() }) });
