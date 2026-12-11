@@ -6,7 +6,7 @@
 // על מפתח חסר (health.<agent>.missingKeyAt מהשעתיים האחרונות) — לא שולחים הודעה שנייה.
 // מדפיס רק את המפתח — בלי פרטים אישיים ביומן הציבורי.
 import { firestore } from "./lib/firebase.mjs";
-import admin from "firebase-admin";
+import { FieldValue } from "firebase-admin/firestore";
 import { enqueueAlertOnce, reportHere } from "./lib/owner.mjs";
 import { israelToday } from "./lib/analysis.mjs";
 import { alreadyToldOwner } from "./lib/schedule.mjs";
@@ -32,7 +32,7 @@ if (process.env.STEPS) {
     const prev = bot.weeklyReport?.date === israelToday() ? bot.weeklyReport : null;
     const run = text.match(/https:\S+/)?.[0] || null;
     await reportHere(db, { date: israelToday(), status: "failed", text: [prev?.text, "❌ הסוכן השבועי נכשל באמצע הריצה. פרטים בריצה ב-GitHub."].filter(Boolean).join("\n\n"), delivery: prev?.delivery || null, run });
-    if (process.env.GITHUB_RUN_ID) await db.collection("agentReports").doc("bot").set({ reportedRuns: admin.firestore.FieldValue.arrayUnion(Number(process.env.GITHUB_RUN_ID)) }, { merge: true });
+    if (process.env.GITHUB_RUN_ID) await db.collection("agentReports").doc("bot").set({ reportedRuns: FieldValue.arrayUnion(Number(process.env.GITHUB_RUN_ID)) }, { merge: true });
     console.log(`${key}: weekly failure saved for Claude Duet — not sent on WhatsApp`);
     process.exit(0);
   }
