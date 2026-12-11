@@ -48,7 +48,7 @@ const PLAYERS = { pA: 'שחקן תרגול א', pB: 'שחקן תרגול ב', pC
 for (const [id, name] of Object.entries(PLAYERS)) await put(`players/${id}`, { name, groupId: 'gE2E', isActive: true });
 
 // --- שרת סטטי לעותק הבדיקה ---
-const server = spawn('npx', ['http-server', 'e2e/site', '-p', String(SITE_PORT), '-a', '127.0.0.1', '--silent', '-c-1'], { stdio: 'inherit' });
+const server = spawn('e2e/node_modules/.bin/http-server', [ 'e2e/site', '-p', String(SITE_PORT), '-a', '127.0.0.1', '--silent', '-c-1'], { stdio: 'inherit' });
 await new Promise((r) => setTimeout(r, 2500));
 
 const browser = await chromium.launch();
@@ -63,7 +63,8 @@ await context.addInitScript(() => {
 const page = await context.newPage();
 const errors = [];
 page.on('pageerror', (e) => errors.push('pageerror: ' + e.message));
-page.on('console', (m) => { if (m.type() === 'error') errors.push('console: ' + m.text()); });
+page.on('console', (m) => { if (m.type() === 'error' || m.type() === 'warning') errors.push(m.type() + ': ' + m.text()); });
+page.on('requestfailed', (r) => errors.push('requestfailed: ' + r.url().slice(0, 120) + ' ' + (r.failure()?.errorText || '')));
 page.on('dialog', (d) => d.dismiss()); // האפליקציה לא אמורה לפתוח חלונות דפדפן
 
 let failed = false;
@@ -77,6 +78,7 @@ const step = async (name, fn) => {
     const text = await page.locator('body').innerText().catch(() => '');
     fs.writeFileSync(`${OUT}/failure.txt`, text);
     console.log('--- מה שהיה על המסך ---\n' + text.slice(0, 1500));
+    if (errors.length) console.log('--- שגיאות בדפדפן ---\n' + errors.join('\n'));
   }
 };
 
@@ -132,7 +134,7 @@ await step('במאגר נשמרו שלוש רשומות לפי חוזה השמי
   }
 });
 await step('בלי שגיאות בדפדפן', async () => {
-  const real = errors.filter((e) => !/messaging|notification|service ?worker|favicon/i.test(e));
+  const real = errors.filter((e) => /^(pageerror|error):/.test(e) && !/messaging|notification|service ?worker|favicon/i.test(e));
   if (real.length) throw new Error(real.join(' | '));
 });
 
