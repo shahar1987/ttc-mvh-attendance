@@ -11,3 +11,10 @@ bundle.js
 
 # graphify code graph, rebuilt at session start
 graphify-out/
+# בדיקת הסימון האוטומטית (e2e/): תוצרי בנייה וריצה
+e2e/node_modules/
+e2e/site/
+e2e/out/
+e2e/bundle.js
+e2e/tw-input.css
+e2e/tailwind.config.cjs

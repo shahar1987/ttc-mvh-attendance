@@ -1,0 +1,21 @@
+{
+  "name": "ttc-mvh-e2e",
+  "private": true,
+  "type": "module",
+  "description": "בדיקה אוטומטית של מסך סימון הנוכחות מול אמולטור, עם נתוני תרגול. מריצים: npm install && npm test",
+  "scripts": {
+    "build": "bash build.sh",
+    "test": "bash build.sh && cd .. && e2e/node_modules/.bin/firebase emulators:exec --only firestore,auth --project demo-ttcmh \"node e2e/marking.test.mjs\""
+  },
+  "dependencies": {
+    "esbuild": "0.21.5",
+    "firebase": "10.12.2",
+    "firebase-tools": "^14.0.0",
+    "http-server": "14.1.1",
+    "lucide-react": "0.383.0",
+    "playwright": "1.47.0",
+    "react": "18.3.1",
+    "react-dom": "18.3.1",
+    "tailwindcss": "3.4.10"
+  }
+}
