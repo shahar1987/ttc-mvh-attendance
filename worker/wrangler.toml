@@ -14,6 +14,7 @@ keep_vars = true
 crons = ["0 17 * * *", "*/15 * * * *", "10 5-16 * * *"]
 
 [vars]
+OWNER_WHATSAPP = "off" # 12.12: שולה לא שולחת לבעלים בוואטסאפ — ההודעות עוברות ל-Claude Duet (src/ownerFeed.js). "on" מחזיר
 META_APP_ID = "2171414330077933" # מזהה האפליקציה של Meta, לא סוד
 WHATSAPP_WABA_ID = "2217359029663578" # מזהה חשבון הוואטסאפ העסקי, לא סוד
 ROUTINE_ID = "trig_013fJCvCCiZUvJiQbxji5whZ" # המשימה הקבועה של קלוד שמבצעת בקשות מייל/יומן — מזהה, לא סוד

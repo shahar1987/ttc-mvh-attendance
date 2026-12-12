@@ -1,0 +1,52 @@
+// 📴 שולה כבויה לבעלים: notifyOwner לא שולח, ההודעה נכנסת ל-ownerFeed ומועתקת ל-shula-tools
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { notifyOwner, sendImage, sendVoice, waConfig, setOwnerFeed } from "../../agents/lib/whatsapp.mjs";
+import { pushOwnerFeed, mirrorOwnerFeed, FEED_KEY } from "../src/ownerFeed.js";
+
+const memStore = () => {
+  const doc = {};
+  return { doc, update: async (_p, fn) => Object.assign(doc, fn(doc) || {}), merge: async (_p, v) => Object.assign(doc, v) };
+};
+
+test("OWNER_WHATSAPP=off — notifyOwner לא שולח ומעביר ל-feed", async () => {
+  const cfg = waConfig({ WHATSAPP_TOKEN: "t", WHATSAPP_PHONE_ID: "p", OWNER_PHONE: "1", OWNER_WHATSAPP: "off" });
+  assert.equal(cfg.ownerOff, true);
+  const got = [];
+  setOwnerFeed(async (m) => got.push(m));
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = async () => { throw new Error("must not send"); };
+  try {
+    assert.equal(await notifyOwner(cfg, { text: "שלום", template: "agent_alert", templateParam: "x", key: "github" }), "duet");
+    assert.equal(await sendImage(cfg, { lastOwnerMsgAt: new Date().toISOString(), b64: "" }), "closed");
+    assert.equal(await sendVoice(cfg, { lastOwnerMsgAt: new Date().toISOString(), b64: "" }), "closed");
+  } finally {
+    globalThis.fetch = realFetch;
+    setOwnerFeed(null);
+  }
+  assert.deepEqual(got, [{ text: "שלום", key: "github" }]);
+});
+
+test("בלי OWNER_WHATSAPP — הוואטסאפ לבעלים פתוח כמו קודם", () => {
+  assert.equal(waConfig({ WHATSAPP_TOKEN: "t", WHATSAPP_PHONE_ID: "p", OWNER_PHONE: "1" }).ownerOff, false);
+});
+
+test("pushOwnerFeed שומר עד 60 אחרונות", async () => {
+  const store = memStore();
+  for (let i = 0; i < 65; i++) await pushOwnerFeed(store, { text: `m${i}`, key: "k" }, new Date(1_800_000_000_000 + i));
+  assert.equal(store.doc.ownerFeed.length, 60);
+  assert.equal(store.doc.ownerFeed.at(-1).text, "m64");
+  assert.equal(await pushOwnerFeed(store, { text: "  " }), "empty");
+});
+
+test("mirrorOwnerFeed כותב רק כשיש חדש", async () => {
+  const calls = [];
+  const env = { SHULA_AGENT: { idFromName: (n) => n, get: () => ({ fetch: async (_u, init) => (calls.push(JSON.parse(init.body)), { ok: true }) }) } };
+  const store = memStore();
+  await pushOwnerFeed(store, { text: "תזכורת", key: "scheduled" });
+  assert.match(await mirrorOwnerFeed(env, store, store.doc), /owner_feed: 1/);
+  assert.equal(calls[0].key, FEED_KEY);
+  assert.equal(JSON.parse(calls[0].value)[0].text, "תזכורת");
+  assert.match(await mirrorOwnerFeed(env, store, store.doc), /nothing new/);
+  assert.equal(calls.length, 1);
+});
