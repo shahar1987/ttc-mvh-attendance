@@ -4,7 +4,7 @@
 // מאמן שהשליחה אליו נכשלה (למשל התבנית לא אושרה) — הבעלים מקבל עבורו קישור wa.me כמו פעם, ושולח בעצמו.
 import { addDays, israelToday, normalizePhone, isValidPhone, analyze, withoutSilentGroups } from "../../agents/lib/analysis.mjs";
 import { waLink, notifyOwner, sendTemplate, sendText } from "../../agents/lib/whatsapp.mjs";
-import { absenceTemplate, renderTemplate } from "../../agents/templates.mjs";
+import { renderTemplate } from "../../agents/templates.mjs";
 import { outboxMap } from "./queue.js";
 
 const GRACE_MIN = 30;
@@ -434,7 +434,7 @@ export async function parentMsgNag(env, store, wa, now = new Date()) {
   if (Object.keys(watch).length) await watchReads(store, watch, now);
   if (Object.keys(riskDone).length) await store.update("agentReports/coaches", (cur) => ({ riskSent: { ...(cur.riskSent || {}), ...riskDone } }));
   // מדווחים לבעלים רק כשיש תקלה בשליחה למאמן — שקט כשהכול יצא תקין (7.12).
-  // ב-Claude Duet (OWNER_WHATSAPP=off, 12.12): גם מה שיצא, ורשימת מי שלא בא עם קישור מוכן להורה.
+  // ב-Claude Duet (OWNER_WHATSAPP=off, 12.12): גם מה שיצא, ומי שלא קיבל הודעה אוטומטית.
   const problems = out.filter((x) => !x.endsWith("✓"));
   if (wa?.ownerOff && (out.length || pending.length)) {
     await notifyOwner(wa, { text: absenceDigest(pending, out), key: "absence" });
@@ -446,18 +446,15 @@ export async function parentMsgNag(env, store, wa, now = new Date()) {
   return `nag: ${out.join(", ") || "nothing pending"}`;
 }
 
-// 📨 סיכום יומי לבעלים (Claude Duet): מי לא בא פעמיים ברצף, עם קישור וואטסאפ מוכן להורה, ולמי מהמאמנים יצאה התזכורת.
+// 📨 סיכום יומי לבעלים (Claude Duet). ההודעות להורים יוצאות אוטומטית כל ערב (agents/autosend.mjs), והדיווח
+// שלו מגיע לבעלים בנפרד. כאן רק מי שבכל זאת לא קיבל הודעה (אין טלפון, נעצר, ממתין), בלי קישורים —
+// 12.12 שלום: "אני לא רוצה לשלוח להורה, אני רוצה שזה ישלח אוטומטי". ולמי מהמאמנים יצאה התזכורת.
 const DIGEST_MAX = 15;
 export function absenceDigest(pending, out = []) {
   const lines = [];
   if (pending.length) {
-    lines.push(`📨 לא הגיעו פעמיים ברצף — ${pending.length === 1 ? "הודעה אחת להורים שעוד לא נשלחה" : `${pending.length} הודעות להורים שעוד לא נשלחו`}:`);
-    pending.slice(0, DIGEST_MAX).forEach((x, i) => {
-      const t = absenceTemplate(x);
-      lines.push(`${i + 1}. ${x.playerName}${x.groupName ? ` (${x.groupName})` : ""}: ${x.phone ? waLink(x.phone, renderTemplate(t.name, t.params)) : "אין טלפון של הורה"}`);
-    });
-    if (pending.length > DIGEST_MAX) lines.push(`ועוד ${pending.length - DIGEST_MAX} — במסך המאמן.`);
-    lines.push("שלחת בעצמך? לסמן \"טופל\" באפליקציה, כדי שהמאמן לא ישלח שוב.");
+    const names = pending.slice(0, DIGEST_MAX).map((x) => `${x.playerName}${x.groupName ? ` (${x.groupName})` : ""}${x.phone ? "" : " — אין טלפון של הורה"}`);
+    lines.push(`📨 לא יצאה הודעה אוטומטית להורים של מי שלא הגיע פעמיים ברצף: ${names.join(", ")}${pending.length > DIGEST_MAX ? ` ועוד ${pending.length - DIGEST_MAX}` : ""}`);
   }
   const sent = out.filter((x) => x.endsWith("✓")).map((x) => x.slice(0, -2));
   const failed = out.filter((x) => !x.endsWith("✓"));

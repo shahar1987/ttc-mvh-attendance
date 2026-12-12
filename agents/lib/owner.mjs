@@ -39,7 +39,8 @@ export async function enqueueOwner(db, { agent, key = agent, text, template = "a
 
 export async function tellOwner(db, { agent, text, template = "agent_alert", templateParam }, opts) {
   const cfg = waConfig(process.env);
-  if (!cfg || !cfg.owner) return enqueueOwner(db, { agent, text, template, templateParam }, opts);
+  // OWNER_WHATSAPP=off (12.12): לא שולחים לבעלים מכאן. התור מגיע ל-worker, שמעביר ל-Claude Duet (ownerFeed)
+  if (!cfg || !cfg.owner || cfg.ownerOff) return enqueueOwner(db, { agent, text, template, templateParam }, opts);
 
   const bot = (await botDoc(db).get()).data() || {};
   let how;
