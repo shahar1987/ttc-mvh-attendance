@@ -1,3 +1,10 @@
+## [מחכה ל"כן"] 2026-12-12 — שולה לא שולחת לבעלים בוואטסאפ, ההודעות עוברות ל-Claude Duet (שלום: "אני לא רוצה את שולה בוואטסאפ", "לכבות הכל")
+סוג: ✨ קטן (agents/lib/whatsapp.mjs, worker/src/index.js, worker/src/ownerFeed.js חדש, wrangler.toml; בלי נתוני נוכחות, בלי חוקים, בלי מסכים).
+- OWNER_WHATSAPP = "off" ב-wrangler.toml: notifyOwner לא שולח לבעלים, ומעביר את ההודעה ל-hook (setOwnerFeed). sendImage/sendVoice לבעלים מחזירים closed. המפקח היומי לא שולח ישירות.
+- ה-worker שומר את ההודעות ב-agentReports/bot.ownerFeed (60 אחרונות), וה-cron מעתיק אותן ל-state של shula-tools במפתח owner_feed (כמו weekly_report). רוטינה ב-Claude Duet ("התראות מהשרת של המועדון", כל שעתיים 7:23–21:23) מעלה לערוץ את מה שצריך.
+- הודעות למאמנים ולהורים לא השתנו. "on" ב-OWNER_WHATSAPP מחזיר את המצב הקודם.
+- בודק: worker npm test ירוק (owner-feed.test חדש), agents 171/171, privacy-guard תקין.
+
 ## [שוחרר 11.12] 2026-12-11 — הדיווחים של הסוכן השבועי עוברים מהוואטסאפ ל-Claude Duet (שלום: "להעביר לכאן")
 סוג: ✨ קטן (agents/weekly.mjs, agents/alert.mjs, agents/lib/owner.mjs, worker/src/weeklyReport.js, wrangler.toml; בלי נתוני נוכחות, בלי חוקים, בלי מסכים).
 - הסוכן השבועי לא שולח לשלום בוואטסאפ: הסיכום ומצב המסירה נשמרים ב-agentReports/bot.weeklyReport {at, date, status: ok|pending|failed|preview, text, delivery, run}. ההודעות למדריכים יוצאות כרגיל.

@@ -6,8 +6,12 @@ export function waConfig(env) {
   const token = env.WHATSAPP_TOKEN;
   const phoneId = env.WHATSAPP_PHONE_ID;
   if (!token || !phoneId) return null;
-  return { token, phoneId, owner: env.OWNER_PHONE || "" };
+  return { token, phoneId, owner: env.OWNER_PHONE || "", ownerOff: String(env.OWNER_WHATSAPP || "").toLowerCase() === "off" };
 }
+
+// 📴 כשהוואטסאפ לבעלים כבוי (ownerOff), notifyOwner מעביר את ההודעה ל-hook הזה במקום לשלוח (ה-worker: worker/src/ownerFeed.js)
+let ownerFeed = null;
+export const setOwnerFeed = (fn) => void (ownerFeed = fn);
 
 async function post(cfg, body) {
   const res = await fetch(`${GRAPH}/${cfg.phoneId}/messages`, {
@@ -113,8 +117,12 @@ export async function sendTemplate(cfg, to, name, params = [], lang = "he", who 
 
 // הודעה לשולה: טקסט מלא אם היא כתבה לבוט ב-24 השעות האחרונות (חלון השירות של Meta),
 // אחרת תבנית עם שורת סיכום, והפרטים המלאים מחכים לה כשהיא עונה.
-export async function notifyOwner(cfg, { lastOwnerMsgAt, text, template, templateParam, buttons, replyTo, onSent }) {
+export async function notifyOwner(cfg, { lastOwnerMsgAt, text, template, templateParam, buttons, replyTo, onSent, key }) {
   if (!cfg || !cfg.owner) return "skipped: WhatsApp not configured";
+  if (cfg.ownerOff) {
+    if (ownerFeed) await ownerFeed({ text, key });
+    return "duet";
+  }
   const open = lastOwnerMsgAt && Date.now() - new Date(lastOwnerMsgAt).getTime() < 23 * 3600 * 1000;
   if (open) {
     const id = await sendText(cfg, cfg.owner, text, buttons, replyTo);
@@ -129,6 +137,7 @@ export async function notifyOwner(cfg, { lastOwnerMsgAt, text, template, templat
 // ומחזירה "closed" כדי שהשולח יוציא את הטקסט בתבנית במקום.
 export async function sendVoice(cfg, { lastOwnerMsgAt, b64, mime = "audio/ogg" }) {
   if (!cfg || !cfg.owner) return "skipped: WhatsApp not configured";
+  if (cfg.ownerOff) return "closed";
   const open = lastOwnerMsgAt && Date.now() - new Date(lastOwnerMsgAt).getTime() < 23 * 3600 * 1000;
   if (!open) return "closed";
   const form = new FormData();
@@ -146,6 +155,7 @@ export async function sendVoice(cfg, { lastOwnerMsgAt, b64, mime = "audio/ogg" }
 // עם כיתוב, ועם כפתורים כשיש (הודעת כפתורים עם תמונה בראש). רק בחלון 24 השעות, כמו הקול: מחוץ לו "closed".
 export async function sendImage(cfg, { lastOwnerMsgAt, b64, mime = "image/jpeg", caption = "", buttons }) {
   if (!cfg || !cfg.owner) return "skipped: WhatsApp not configured";
+  if (cfg.ownerOff) return "closed";
   const open = lastOwnerMsgAt && Date.now() - new Date(lastOwnerMsgAt).getTime() < 23 * 3600 * 1000;
   if (!open) return "closed";
   const form = new FormData();

@@ -9,7 +9,8 @@ import { claude } from "./claude.js";
 import { TOOL_DEFS, makeTools, awaitingYes } from "./tools.js";
 import { oauthRoute } from "./google.js";
 import { META_TOOL_DEFS, makeMetaTools, metaRoute, publishDue, rulesPrompt, stalePost, metaLink, metaPermanentLink, mediaUrl } from "./meta.js";
-import { waConfig, sendText, typing, downloadMedia, notifyOwner, sendVoice, sendImage, incomingText, tappedQuestion } from "../../agents/lib/whatsapp.mjs";
+import { waConfig, sendText, typing, downloadMedia, notifyOwner, sendVoice, sendImage, incomingText, tappedQuestion, setOwnerFeed } from "../../agents/lib/whatsapp.mjs";
+import { pushOwnerFeed, mirrorOwnerFeed } from "./ownerFeed.js";
 import { shortLinks, remindCoaches, coachSummaries, readReceipts, staleFailures, flushPending, staffSend, noteInbound, morningGreetings, watchReads, parentMsgNag, trialCheck, absenceLinksNag } from "./reminders.js";
 import { INBOX_TOOL_DEFS, MEMORY_TOOL_DEFS, makeMemoryTools, makeInboxTools, inboxRoute, claudeRoute, EXTERNAL, staleInbox, staleTasks, planReply, queuePlanReply, queueTap, queueFile } from "./inbox.js";
 import { FILE_TAP, fileButtons, readFile } from "./files.js";
@@ -95,7 +96,12 @@ const SYSTEM = `את שולה — העוזרת האישית של מנהל מוע
 
 // השמות מה-worker הידני הקודם (בדשבורד) — כדי שהסודות שכבר שמורים שם ימשיכו לעבוד בלי להגדיר מחדש
 const ALIASES = { WHATSAPP_TOKEN: "WA_TOKEN", WHATSAPP_PHONE_ID: "WA_PHONE_ID", OWNER_PHONE: "ALLOWED_FROM", WEBHOOK_VERIFY_TOKEN: "VERIFY_TOKEN" };
-const withAliases = (env) => ({ ...env, ...Object.fromEntries(Object.entries(ALIASES).filter(([k, old]) => !env[k] && env[old]).map(([k, old]) => [k, env[old]])) });
+const withAliases = (raw) => {
+  const env = { ...raw, ...Object.fromEntries(Object.entries(ALIASES).filter(([k, old]) => !raw[k] && raw[old]).map(([k, old]) => [k, raw[old]])) };
+  // 📴 הודעות לבעלים כשהוואטסאפ שלו כבוי — ל-Claude Duet דרך ownerFeed (worker/src/ownerFeed.js)
+  setOwnerFeed((m) => pushOwnerFeed(db(env), m));
+  return env;
+};
 
 const app = {
   // wrangler.toml → triggers: 🕵️ מפקח השיחות פעם ביום, ⏰ תזכורת נוכחות למאמנים כל שעה
@@ -725,7 +731,7 @@ async function daily(env) {
 async function tell(store, wa, key, text, templateParam) {
   const bot = (await store.get("agentReports/bot")) || {};
   await store.update("agentReports/bot", (cur) => ({ outbox: { ...outboxMap(cur.outbox), [key]: { at: new Date().toISOString(), text } } }));
-  const how = await notifyOwner(wa, { lastOwnerMsgAt: bot.lastOwnerMsgAt, text, template: "agent_alert", templateParam });
+  const how = await notifyOwner(wa, { lastOwnerMsgAt: bot.lastOwnerMsgAt, text, template: "agent_alert", templateParam, key });
   if (String(how).startsWith("skipped")) throw new Error(`WhatsApp: ${how}`);
   return how;
 }
@@ -841,7 +847,7 @@ async function everyQuarter(env) {
       return `failed runs: ${lines.length}`;
     }),
     store.get("agentReports/bot").then(async (bot = {}) => {
-      const tasks = [mirrorWeekly(env, store, bot)];
+      const tasks = [mirrorWeekly(env, store, bot), mirrorOwnerFeed(env, store, bot)];
       const u = unanswered(bot);
       if (u) {
         await store.update("agentReports/bot", (cur) => ({ waiting: Object.fromEntries(Object.entries(cur.waiting || {}).filter(([id]) => !u.ids.includes(id))) }));
@@ -891,7 +897,8 @@ export async function review(env) {
   await store.merge("agentReports/bot", { lastReview: { at, verdict } });
   if (!verdict || /^OK\.?$/i.test(verdict)) return "ok";
   const text = `🕵️ *המפקח על שולה* — דברים שנשארו פתוחים היום:\n${verdict}\n\nאפשר לענות כאן ושולה תמשיך מהם.`;
-  await sendText(waConfig(env), String(env.OWNER_PHONE).replace(/\D/g, ""), text);
+  if (waConfig(env)?.ownerOff) await pushOwnerFeed(store, { text, key: "review" });
+  else await sendText(waConfig(env), String(env.OWNER_PHONE).replace(/\D/g, ""), text);
   // נכנס ל-outbox כדי ששולה תראה את הרשימה כשהוא עונה (ראו think)
   await store.update("agentReports/bot", (cur) => ({ outbox: { ...outboxMap(cur.outbox), review: { at, text } } }));
   return "sent";
