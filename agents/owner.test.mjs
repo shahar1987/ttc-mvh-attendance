@@ -30,6 +30,8 @@ function fakeDb(initial = {}) {
 const noWa = () => {
   for (const k of ["WHATSAPP_TOKEN", "WHATSAPP_PHONE_ID", "OWNER_PHONE"]) delete process.env[k];
 };
+// ה-workflow מגדיר OWNER_WHATSAPP=off (12.12). הבדיקות כאן בודקות את השליחה הישירה, אז מנקים אותו; הבדיקה של off מגדירה אותו בעצמה
+delete process.env.OWNER_WHATSAPP;
 
 test("without WhatsApp secrets the message is queued for the worker, not lost", async () => {
   noWa();
