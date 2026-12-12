@@ -1,4 +1,11 @@
-## [מחכה ל"כן"] 2026-12-12 — שולה לא שולחת לבעלים בוואטסאפ, ההודעות עוברות ל-Claude Duet (שלום: "אני לא רוצה את שולה בוואטסאפ", "לכבות הכל")
+## [מחכה ל"כן"] 2026-12-12 — ב-Claude Duet הבעלים רואה גם מה שיצא: תזכורת הבוקר ורשימת מי שלא בא (שלום: "אני רוצה שממש הכל יעבור לפה", "כן, להוסיף")
+סוג: ✨ קטן (worker/src/reminders.js בלבד; בלי נתוני נוכחות, בלי חוקים, בלי מסכים).
+- כש-OWNER_WHATSAPP = "off": תזכורת הבוקר למאמנים (morningGreetings) כותבת ל-owner_feed שורה אחת תמיד (key morning) — למי יצאה ולמי לא. קודם דיווחנו רק על תקלה (7.12).
+- parentMsgNag כותב ל-owner_feed (key absence) את absenceDigest: מי לא הגיע פעמיים ברצף, עם קישור wa.me מוכן להורה (אותו נוסח תבנית כמו במסך המאמן), עד 15 שורות, תזכורת לסמן "טופל" באפליקציה, ולמי מהמאמנים יצאה התזכורת.
+- כש-OWNER_WHATSAPP = "on" — בלי שינוי (רק תקלות, כמו מ-7.12). הודעות למאמנים ולהורים לא השתנו.
+- בודק: worker npm test ירוק (absenceDigest ב-owner-feed.test), agents 171/171.
+
+## [שוחרר 12.12] 2026-12-12 — שולה לא שולחת לבעלים בוואטסאפ, ההודעות עוברות ל-Claude Duet (שלום: "אני לא רוצה את שולה בוואטסאפ", "לכבות הכל")
 סוג: ✨ קטן (agents/lib/whatsapp.mjs, worker/src/index.js, worker/src/ownerFeed.js חדש, wrangler.toml; בלי נתוני נוכחות, בלי חוקים, בלי מסכים).
 - OWNER_WHATSAPP = "off" ב-wrangler.toml: notifyOwner לא שולח לבעלים, ומעביר את ההודעה ל-hook (setOwnerFeed). sendImage/sendVoice לבעלים מחזירים closed. המפקח היומי לא שולח ישירות.
 - ה-worker שומר את ההודעות ב-agentReports/bot.ownerFeed (60 אחרונות), וה-cron מעתיק אותן ל-state של shula-tools במפתח owner_feed (כמו weekly_report). רוטינה ב-Claude Duet ("התראות מהשרת של המועדון", כל שעתיים 7:23–21:23) מעלה לערוץ את מה שצריך.
