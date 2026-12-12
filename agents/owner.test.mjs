@@ -116,3 +116,18 @@ test("reportHere שומר ב-bot.weeklyReport בלי outboxQueue", async () => {
   assert.ok(r.at);
   assert.equal(writes[0][0].outboxQueue, undefined);
 });
+
+test("OWNER_WHATSAPP=off — not sent from GitHub, queued so the worker moves it to Claude Duet", async () => {
+  Object.assign(process.env, { WHATSAPP_TOKEN: "t", WHATSAPP_PHONE_ID: "p", OWNER_PHONE: "1", OWNER_WHATSAPP: "off" });
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = async () => { throw new Error("must not send"); };
+  try {
+    const db = fakeDb({});
+    assert.equal(await tellOwner(db, { agent: "autosend", text: "נשלחו 2 הודעות" }, opts), "queued");
+    assert.equal(db.docs["agentReports/bot"].outboxQueue[0].key, "autosend");
+  } finally {
+    globalThis.fetch = realFetch;
+    delete process.env.OWNER_WHATSAPP;
+    noWa();
+  }
+});

@@ -789,7 +789,7 @@ export async function deliverOutbox(env, store, wa) {
               continue;
             }
           }
-          const how = await notifyOwner(wa, { lastOwnerMsgAt: bot.lastOwnerMsgAt, text, template: x.template || "agent_alert", templateParam: String(x.templateParam || text.split("\n")[0]).replace(/\s+/g, " ").slice(0, 900) });
+          const how = await notifyOwner(wa, { key: x.key || x.from, lastOwnerMsgAt: bot.lastOwnerMsgAt, text, template: x.template || "agent_alert", templateParam: String(x.templateParam || text.split("\n")[0]).replace(/\s+/g, " ").slice(0, 900) });
           if (String(how).startsWith("skipped")) throw new Error(`WhatsApp: ${how}`);
           x.how = how;
           ok.push(keyOf(x));

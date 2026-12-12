@@ -33,6 +33,7 @@ jobs:
       META_APP_ID: ${{ secrets.META_APP_ID || '2171414330077933' }} # מזהה, לא סוד
       META_APP_SECRET: ${{ secrets.META_APP_SECRET }}
       OWNER_PHONE: ${{ secrets.OWNER_PHONE }}
+      OWNER_WHATSAPP: "off" # 12.12: הודעות לבעלים עוברות דרך התור ל-Claude Duet, לא לוואטסאפ (כמו ב-wrangler.toml)
       GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
       ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }} # רשות — גיבוי כשגוגל חוסם את Gemini
       GH_DISPATCH_TOKEN: ${{ secrets.GH_DISPATCH_TOKEN }} # רשות — ה-worker מפעיל workflows במקום לחכות ל-cron של GitHub

@@ -68,6 +68,7 @@ jobs:
       WHATSAPP_TOKEN: ${{ secrets.WHATSAPP_TOKEN }}
       WHATSAPP_PHONE_ID: ${{ secrets.WHATSAPP_PHONE_ID }}
       OWNER_PHONE: ${{ secrets.OWNER_PHONE }}
+      OWNER_WHATSAPP: "off" # 12.12: הודעות לבעלים עוברות דרך התור ל-Claude Duet, לא לוואטסאפ (כמו ב-wrangler.toml)
       ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
       CLUB_PHONE: ${{ vars.CLUB_PHONE }} # הטלפון הציבורי של המועדון לשורת הסיום בפוסטים — משתנה, לא בקוד
     steps:
