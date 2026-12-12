@@ -4,7 +4,7 @@
 // מאמן שהשליחה אליו נכשלה (למשל התבנית לא אושרה) — הבעלים מקבל עבורו קישור wa.me כמו פעם, ושולח בעצמו.
 import { addDays, israelToday, normalizePhone, isValidPhone, analyze, withoutSilentGroups } from "../../agents/lib/analysis.mjs";
 import { waLink, notifyOwner, sendTemplate, sendText } from "../../agents/lib/whatsapp.mjs";
-import { renderTemplate } from "../../agents/templates.mjs";
+import { absenceTemplate, renderTemplate } from "../../agents/templates.mjs";
 import { outboxMap } from "./queue.js";
 
 const GRACE_MIN = 30;
@@ -350,9 +350,14 @@ export async function morningGreetings(env, store, wa, gemini, now = new Date())
     }
   }
   if (Object.keys(watch).length) await watchReads(store, watch, now);
-  // מדווחים לבעלים רק כשיש תקלה (אין טלפון או שליחה שנכשלה) — שקט כשהכול יצא תקין (7.12)
+  // מדווחים לבעלים רק כשיש תקלה (אין טלפון או שליחה שנכשלה) — שקט כשהכול יצא תקין (7.12).
+  // כשהבעלים מקבל הכול ב-Claude Duet (OWNER_WHATSAPP=off, 12.12) — שורה אחת תמיד: למי יצאה התזכורת ולמי לא.
   const problems = out.filter((x) => !x.endsWith("✓"));
-  if (problems.length) {
+  if (wa?.ownerOff && out.length) {
+    const sent = out.filter((x) => x.endsWith("✓")).map((x) => x.slice(0, -2));
+    const text = [`☀️ תזכורת הבוקר לאימון${sent.length ? ` נשלחה ל: ${sent.join(", ")}` : " לא נשלחה לאף מאמן"}`, problems.length ? `⚠️ לא נשלחה: ${problems.join(", ")}` : ""].filter(Boolean).join("\n");
+    await notifyOwner(wa, { text, key: "morning" });
+  } else if (problems.length) {
     const bot = (await store.get("agentReports/bot")) || {};
     const list = problems.join(", ");
     await notifyOwner(wa, { lastOwnerMsgAt: bot.lastOwnerMsgAt, text: `⚠️ תזכורת הבוקר לאימון — לא נשלחה לכולם: ${list}`, template: "agent_alert", templateParam: `תקלה בתזכורת הבוקר לאימון: ${list}` });
@@ -428,14 +433,37 @@ export async function parentMsgNag(env, store, wa, now = new Date()) {
   }
   if (Object.keys(watch).length) await watchReads(store, watch, now);
   if (Object.keys(riskDone).length) await store.update("agentReports/coaches", (cur) => ({ riskSent: { ...(cur.riskSent || {}), ...riskDone } }));
-  // מדווחים לבעלים רק כשיש תקלה בשליחה למאמן — שקט כשהכול יצא תקין (7.12)
+  // מדווחים לבעלים רק כשיש תקלה בשליחה למאמן — שקט כשהכול יצא תקין (7.12).
+  // ב-Claude Duet (OWNER_WHATSAPP=off, 12.12): גם מה שיצא, ורשימת מי שלא בא עם קישור מוכן להורה.
   const problems = out.filter((x) => !x.endsWith("✓"));
-  if (problems.length) {
+  if (wa?.ownerOff && (out.length || pending.length)) {
+    await notifyOwner(wa, { text: absenceDigest(pending, out), key: "absence" });
+  } else if (problems.length) {
     const bot = (await store.get("agentReports/bot")) || {};
     const list = problems.join(", ");
     await notifyOwner(wa, { lastOwnerMsgAt: bot.lastOwnerMsgAt, text: `⚠️ תקלה בתזכורת למאמנים על הודעות היעדרות ונשירה: ${list}`, template: "agent_alert", templateParam: `תקלה בתזכורת למאמנים: ${list}` });
   }
   return `nag: ${out.join(", ") || "nothing pending"}`;
+}
+
+// 📨 סיכום יומי לבעלים (Claude Duet): מי לא בא פעמיים ברצף, עם קישור וואטסאפ מוכן להורה, ולמי מהמאמנים יצאה התזכורת.
+const DIGEST_MAX = 15;
+export function absenceDigest(pending, out = []) {
+  const lines = [];
+  if (pending.length) {
+    lines.push(`📨 לא הגיעו פעמיים ברצף — ${pending.length === 1 ? "הודעה אחת להורים שעוד לא נשלחה" : `${pending.length} הודעות להורים שעוד לא נשלחו`}:`);
+    pending.slice(0, DIGEST_MAX).forEach((x, i) => {
+      const t = absenceTemplate(x);
+      lines.push(`${i + 1}. ${x.playerName}${x.groupName ? ` (${x.groupName})` : ""}: ${x.phone ? waLink(x.phone, renderTemplate(t.name, t.params)) : "אין טלפון של הורה"}`);
+    });
+    if (pending.length > DIGEST_MAX) lines.push(`ועוד ${pending.length - DIGEST_MAX} — במסך המאמן.`);
+    lines.push("שלחת בעצמך? לסמן \"טופל\" באפליקציה, כדי שהמאמן לא ישלח שוב.");
+  }
+  const sent = out.filter((x) => x.endsWith("✓")).map((x) => x.slice(0, -2));
+  const failed = out.filter((x) => !x.endsWith("✓"));
+  if (sent.length) lines.push(`המאמנים קיבלו תזכורת: ${sent.join(", ")}`);
+  if (failed.length) lines.push(`⚠️ תזכורת למאמן לא יצאה: ${failed.join(", ")}`);
+  return lines.join("\n");
 }
 
 // 🆕 ילדים בניסיון (players.trial) — פעם ביום מ-10:00, חוץ משבת.

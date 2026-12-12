@@ -50,3 +50,15 @@ test("mirrorOwnerFeed כותב רק כשיש חדש", async () => {
   assert.match(await mirrorOwnerFeed(env, store, store.doc), /nothing new/);
   assert.equal(calls.length, 1);
 });
+
+test("absenceDigest — מי שלא בא עם קישור מוכן להורה, ולמי מהמאמנים יצאה תזכורת", async () => {
+  const { absenceDigest } = await import("../src/reminders.js");
+  const item = { key: "repeat:2026-12-10:g1:p1", kind: "repeat", date: "2026-12-10", playerId: "p1", playerName: "ילד בדיקה", groupName: "מתחילים", adult: false, gender: "m", genderKnown: true, phone: "972500000000", whenText: "ביום חמישי" };
+  const text = absenceDigest([item, { ...item, playerName: "בלי טלפון", phone: "" }], ["מאמן א (2 הודעות) ✓", "מאמן ב: אין טלפון שמור"]);
+  assert.match(text, /2 הודעות להורים/);
+  assert.match(text, /1\. ילד בדיקה \(מתחילים\): https:\/\/wa\.me\/972500000000\?text=/);
+  assert.match(text, /2\. בלי טלפון \(מתחילים\): אין טלפון של הורה/);
+  assert.match(text, /המאמנים קיבלו תזכורת: מאמן א \(2 הודעות\)/);
+  assert.match(text, /לא יצאה: מאמן ב: אין טלפון שמור/);
+  assert.equal(absenceDigest([], []), "");
+});
