@@ -11,6 +11,7 @@ import { oauthRoute } from "./google.js";
 import { META_TOOL_DEFS, makeMetaTools, metaRoute, publishDue, rulesPrompt, stalePost, metaLink, metaPermanentLink, mediaUrl } from "./meta.js";
 import { waConfig, sendText, typing, downloadMedia, notifyOwner, sendVoice, sendImage, incomingText, tappedQuestion, setOwnerFeed } from "../../agents/lib/whatsapp.mjs";
 import { pushOwnerFeed, mirrorOwnerFeed } from "./ownerFeed.js";
+import { runOwnerInbox } from "./ownerInbox.js";
 import { shortLinks, remindCoaches, coachSummaries, readReceipts, staleFailures, flushPending, staffSend, noteInbound, morningGreetings, watchReads, parentMsgNag, trialCheck, absenceLinksNag } from "./reminders.js";
 import { INBOX_TOOL_DEFS, MEMORY_TOOL_DEFS, makeMemoryTools, makeInboxTools, inboxRoute, claudeRoute, EXTERNAL, staleInbox, staleTasks, planReply, queuePlanReply, queueTap, queueFile } from "./inbox.js";
 import { FILE_TAP, fileButtons, readFile } from "./files.js";
@@ -847,7 +848,7 @@ async function everyQuarter(env) {
       return `failed runs: ${lines.length}`;
     }),
     store.get("agentReports/bot").then(async (bot = {}) => {
-      const tasks = [mirrorWeekly(env, store, bot), mirrorOwnerFeed(env, store, bot)];
+      const tasks = [mirrorWeekly(env, store, bot), mirrorOwnerFeed(env, store, bot), runOwnerInbox(env, store, bot)];
       const u = unanswered(bot);
       if (u) {
         await store.update("agentReports/bot", (cur) => ({ waiting: Object.fromEntries(Object.entries(cur.waiting || {}).filter(([id]) => !u.ids.includes(id))) }));
