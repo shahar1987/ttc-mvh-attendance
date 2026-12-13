@@ -164,11 +164,8 @@ async function logoutAndClearCache() {
   } catch (t) {
     console.warn("Sign-out failed:", t);
   }
-  // שארית מהמעבר מהשם הישן: היציאה מנקה רק את המפתח של AN, והמפתח הישן
-  // נשאר עם אסימון רענון תקף — ובטאבלט משותף אפשר לחזור איתו לנתוני הילדים
-  try {
-    localStorage.removeItem(`firebase:authUser:${B.apiKey}:[DEFAULT]`);
-  } catch {}
+  // לא נוגעים במפתח [DEFAULT]: הוא של הלוח והתחרויות (אותו דומיין ופרויקט), ומחיקתו הוציאה גם משם.
+  // השארית מהמעבר מהשם הישן כבר נמחקה פעם אחת בטעינה (authMigrated)
   try {
     await fsTerminate(P);
     await fsClearCache(P);
@@ -3625,7 +3622,8 @@ function st({
     pastMissing = missingAttendanceDays(s, l, CX),
     f = a.filter((d) => d.isActive && !d.deleted),
     uniqueActiveCount = countUniqueActivePlayers(a),
-    { avgPct: g, sessions: r } = Je(l),
+    // רק קבוצות פעילות (s כבר בלי ארכיון; קבוצה שנמחקה לא נמצאת בו) — מחנה שהסתיים לא נספר בממוצע החודש
+    { avgPct: g, sessions: r } = Je(l.filter((d) => s.some((G) => G.id === d.groupId))),
     y = () => {
       let d = E(),
         A = s
