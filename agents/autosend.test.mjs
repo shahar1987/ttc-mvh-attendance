@@ -7,7 +7,10 @@ const groups = [
   { id: "g1", name: "מתחילים", days: [0, 4], startTime: "16:30" },
   { id: "g2", name: "מבוגרים דפנה", days: [1, 4], startTime: "19:30" },
 ];
-const P = (id, extra = {}) => ({ id, name: `דני ${id}`, groupId: "g1", isActive: true, parentPhone: "050-1234567", joinDate: "2026-09-01", ...extra });
+// לכל שחקן טלפון משלו (13.12: טלפון משותף לשני אנשים משנה את הנוסח). הטלפונים נבנים בקוד, בלי מספרים בטקסט של הריפו
+const phones = new Map();
+const phoneFor = (id) => phones.get(id) || (phones.set(id, id === "a" ? "050-1234567" : `05012${String(10000 + phones.size).slice(1)}9`), phones.get(id));
+const P = (id, extra = {}) => ({ id, name: `דני ${id}`, groupId: "g1", isActive: true, parentPhone: phoneFor(id), joinDate: "2026-09-01", ...extra });
 const A = (playerId, date, status, groupId = "g1") => ({ playerId, date, status, groupId });
 const anchor = (date, groupId = "g1") => A("_anchor", date, "Present", groupId);
 const today = "2026-10-29"; // חמישי
@@ -319,4 +322,59 @@ test("noLinks: בלי קישורים, מיילים ודומיינים בהודע
   assert.equal(noLinks("שלום לקבוצת https://x.example/a מתחילים\nנתראה"), "שלום לקבוצת מתחילים\nנתראה");
   assert.equal(noLinks("כתבו ל a@b.co או www.site.org או bit.ly/x"), "כתבו ל או או");
   assert.equal(noLinks("האימון ב-17:30, תודה"), "האימון ב-17:30, תודה");
+});
+
+// 13.12 שלום: "סימנתי שהוא הגיע לאימון היום, ושלחת לו הודעה שהוא לא היה באימון היום" — שחקן שני נוסף לאותה קבוצה עם הטלפון שלו
+const squad = { id: "g3", name: "קבוצת סגל ליגות", days: [0, 4], startTime: "19:00" };
+const d13 = "2026-11-26"; // חמישי
+const shared = "050-1234567";
+
+test("13.12: shared phone, the one who came gets nothing, the absent one is named in third person", () => {
+  const players = [P("dad", { groupId: "g3", name: "אבי כהן", gender: "m", parentPhone: shared }), P("kid", { groupId: "g3", name: "נועם כהן", parentPhone: shared, trial: false })];
+  const attendance = [A("dad", d13, "Present", "g3"), A("kid", d13, "Absent", "g3")];
+  const r = plan({ players, groups: [...groups, squad], attendance, cancellations: [] }, d13);
+  assert.deepEqual(r.messages.map((m) => m.key), [`absence:${d13}:g3:kid`]);
+  const m = r.messages[0];
+  assert.match(m.text, /^שלום, לא ראינו את נועם כהן באימון היום\./);
+  assert.doesNotMatch(m.text, /לא הגעת/);
+  assert.equal(m.who, "נועם כהן (טלפון משותף עם אבי כהן)");
+});
+
+test("13.12: shared phone, both absent: one message per player, each with his own name", () => {
+  const players = [P("x", { groupId: "g3", name: "אבי כהן", parentPhone: shared }), P("y", { groupId: "g3", name: "נועם כהן", parentPhone: shared })];
+  const attendance = [A("x", d13, "Absent", "g3"), A("y", d13, "Absent", "g3"), anchor(d13, "g3")];
+  const r = plan({ players, groups: [...groups, squad], attendance, cancellations: [] }, d13);
+  const byKey = Object.fromEntries(r.messages.map((m) => [m.key, m.text]));
+  assert.match(byKey[`absence:${d13}:g3:x`], /לא ראינו את אבי כהן/);
+  assert.match(byKey[`absence:${d13}:g3:y`], /לא ראינו את נועם כהן/);
+});
+
+test("13.12: an adult with his own phone is still addressed directly", () => {
+  const players = [P("solo", { groupId: "g3", name: "אבי כהן", gender: "m", parentPhone: shared })];
+  const attendance = [A("solo", d13, "Absent", "g3"), anchor(d13, "g3")];
+  const r = plan({ players, groups: [...groups, squad], attendance, cancellations: [] }, d13);
+  assert.match(r.messages[0].text, /^שלום אבי כהן, ראינו שלא הגעת/);
+  assert.equal(r.messages[0].who, "אבי כהן");
+});
+
+test("13.12: same person in two records (name in any order) came to one of them: no absence message", () => {
+  const players = [P("r1", { name: "נועם כהן", parentPhone: shared, gender: "m" }), P("r2", { groupId: "g2", name: "כהן נועם", parentPhone: shared, gender: "m" })];
+  const attendance = [A("r1", d13, "Absent"), anchor(d13), A("r2", d13, "Present", "g2")];
+  const r = plan({ players, groups, attendance, cancellations: [] }, d13);
+  assert.deepEqual(r.messages, []);
+});
+
+test("13.12: welcome to an adult on someone else's phone does not say 'you joined'", () => {
+  const players = [P("dad", { groupId: "g3", name: "אבי כהן", parentPhone: shared, welcomeSentAt: "x" }), P("kid", { groupId: "g3", name: "נועם כהן", gender: "m", parentPhone: shared, joinDate: d13, registeredAt: d13 })];
+  const r = plan({ players, groups: [...groups, squad], attendance: [], cancellations: [] }, d13);
+  assert.deepEqual(r.messages.map((m) => m.key), [`welcome:${d13}:g3:kid`]);
+  assert.match(r.messages[0].text, /שמחים שנועם כהן הצטרף לקבוצת קבוצת סגל ליגות/);
+  assert.doesNotMatch(r.messages[0].text, /שהצטרפת/);
+});
+
+test("13.12: inactive or deleted players don't count as sharing a phone", () => {
+  const players = [P("gone", { groupId: "g3", name: "אבי כהן", parentPhone: shared, isActive: false }), P("old", { groupId: "g3", name: "רון לוי", parentPhone: shared, deleted: true }), P("me", { groupId: "g3", name: "נועם כהן", gender: "m", parentPhone: shared })];
+  const attendance = [A("me", d13, "Absent", "g3"), anchor(d13, "g3")];
+  const r = plan({ players, groups: [...groups, squad], attendance, cancellations: [] }, d13);
+  assert.match(r.messages[0].text, /^שלום נועם כהן, ראינו שלא הגעת/);
 });
