@@ -703,10 +703,20 @@ async function runCron(env, cron) {
   try {
     // הגג בריצה נפרדת: ריצת הרבע שעה כבר קרובה למגבלת 50 הבקשות
     if (cron === "10 5-16 * * *") return await solarRun(db(env), teller(env), new Date(), await solarUrl(env, env.PUBLIC_URL));
+    // 📥 אישורים מ-Claude Duet בריצה נפרדת (13.12): בתוך ריצת הרבע שעה הם חצו את מגבלת 50 הבקשות והפילו אותה
+    if (cron === OWNER_INBOX_CRON) return await inboxRun(env);
     return await (cron === "0 17 * * *" ? daily(env) : everyQuarter(env));
   } catch (e) {
     await cronError(env, e);
   }
+}
+export const OWNER_INBOX_CRON = "5,20,35,50 * * * *";
+async function inboxRun(env) {
+  const store = db(env);
+  const r = await runOwnerInbox(env, store, (await store.get("agentReports/bot")) || {});
+  // התוצאה עולה ל-shula-tools באותה ריצה, בלי לחכות לרבע השעה הבא
+  if (/owner_inbox: [1-9]/.test(r)) return `${r} | ${await mirrorOwnerFeed(env, store, (await store.get("agentReports/bot")) || {})}`;
+  return r;
 }
 async function cronError(env, e) {
   try {
@@ -848,7 +858,7 @@ async function everyQuarter(env) {
       return `failed runs: ${lines.length}`;
     }),
     store.get("agentReports/bot").then(async (bot = {}) => {
-      const tasks = [mirrorWeekly(env, store, bot), mirrorOwnerFeed(env, store, bot), runOwnerInbox(env, store, bot)];
+      const tasks = [mirrorWeekly(env, store, bot), mirrorOwnerFeed(env, store, bot)];
       const u = unanswered(bot);
       if (u) {
         await store.update("agentReports/bot", (cur) => ({ waiting: Object.fromEntries(Object.entries(cur.waiting || {}).filter(([id]) => !u.ids.includes(id))) }));

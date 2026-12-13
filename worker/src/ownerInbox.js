@@ -1,6 +1,6 @@
 // 📥 אישורים מ-Claude Duet לסריקה היומית (13.12, שלום: "לבנות"). מאז ששולה בוואטסאפ כבויה לבעלים (ownerFeed.js),
 // "אשר ר1" ו"טופל 2" מהדוח היומי לא הגיעו לשום מקום. עכשיו: אחרי ה"כן" של שלום ב-Claude Duet, סשן שם כותב את
-// הפקודה ל-state של shula-tools (מפתח owner_inbox), וכל רבע שעה ה-worker מבצע אותה ומחזיר את התוצאה ל-owner_feed.
+// הפקודה ל-state של shula-tools (מפתח owner_inbox), וכל רבע שעה, בריצת cron נפרדת (OWNER_INBOX_CRON ב-index.js), ה-worker מבצע אותה ומחזיר את התוצאה ל-owner_feed.
 //
 // מה נתמך, ותו לא: "אשר ר1,ר2" / "דחה ר3" (resolve_registration) ו"טופל 1,2" (skip_messages). אין כאן שליחת
 // הודעות לאף אחד. כל פקודה נושאת את תאריך הדוח שממנו נלקחו המספרים, ואם בינתיים רץ דוח חדש — לא מבצעים,
@@ -43,6 +43,9 @@ export async function runOwnerInbox(env, store, bot, now = Date.now(), tools = m
   const done = new Set(Array.isArray(bot?.ownerInboxDone) ? bot.ownerInboxDone : []);
   const todo = (await readInbox(env)).filter((c) => c && c.id && !done.has(String(c.id)));
   if (!todo.length) return "owner_inbox: 0";
+  // מסמנים כבוצע לפני הביצוע: ריצה שנופלת באמצע לא תחזור על אותה פקודה בכל רבע שעה (13.12)
+  for (const c of todo) done.add(String(c.id));
+  await store.merge("agentReports/bot", { ownerInboxDone: [...done].slice(-KEEP_DONE) });
   const latest = (await store.get("agentReports/latest")) || {};
   const out = [];
   for (const c of todo) {
@@ -57,10 +60,8 @@ export async function runOwnerInbox(env, store, bot, now = Date.now(), tools = m
       const t = tools({ env, store, wa: null, lastOwnerText: cmd.text, turn: `inbox:${id}` });
       result = await t[cmd.tool](cmd.args).catch((e) => `נכשל: ${e.message}`);
     }
-    done.add(id);
     out.push(`${String(c.text || "").slice(0, 60)}\n${result}`);
   }
-  await store.merge("agentReports/bot", { ownerInboxDone: [...done].slice(-KEEP_DONE) });
   await pushOwnerFeed(store, { key: "inbox", text: `📥 *ביצעתי מה שאישרת:*\n${out.join("\n\n")}` });
   return `owner_inbox: ${todo.length}`;
 }
