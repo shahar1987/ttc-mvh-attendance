@@ -12,8 +12,9 @@ const db = firestore();
 const today = israelToday();
 const preview = process.env.WEEKLY_PREVIEW === "1";
 const last = (await db.collection("agentReports").doc("weekly").get()).data() || {};
-// ה-worker מפעיל בשישי בבוקר; ה-cron המאוחר של GitHub לא ישלח סיכום כפול למדריכים באותו יום
-if (process.env.GITHUB_EVENT_NAME === "schedule" && !preview && last.date === today) {
+// פעם אחת ביום, מי שלא יפעיל: ה-cron של GitHub ב-08:00 וה-worker ב-09:30 (13.12: אם ה-cron הגיע בזמן, הסיכום יצא פעמיים).
+// הרצה ידנית מכוונת — WEEKLY_FORCE=1
+if (!preview && last.date === today && process.env.WEEKLY_FORCE !== "1") {
   console.log("weekly: already ran today");
   process.exit(0);
 }
