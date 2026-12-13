@@ -313,3 +313,10 @@ test("waSender.send: a result that is just not there yet keeps the plain timeout
     globalThis.fetch = real;
   }
 });
+
+test("noLinks: בלי קישורים, מיילים ודומיינים בהודעה להורה, ירידות שורה נשמרות", async () => {
+  const { noLinks } = await import("./autosend.mjs");
+  assert.equal(noLinks("שלום לקבוצת https://x.example/a מתחילים\nנתראה"), "שלום לקבוצת מתחילים\nנתראה");
+  assert.equal(noLinks("כתבו ל a@b.co או www.site.org או bit.ly/x"), "כתבו ל או או");
+  assert.equal(noLinks("האימון ב-17:30, תודה"), "האימון ב-17:30, תודה");
+});

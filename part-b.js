@@ -4810,7 +4810,8 @@ function Q() {
         history.pushState({ screen: "attendance", attGroup: v }, "");
       } catch (e2) {}
     },
-    goToGroupDate = (v, dateStr) => {
+    goToGroupDate = async (v, dateStr) => {
+      if (!(await confirmLeaveUnsaved())) return;
       (o("attendance"),
         setAttGroupId(v),
         setPendingDate(dateStr),
@@ -4867,6 +4868,8 @@ function Q() {
       let ignorePop = !1,
         onPop = async (ev) => {
         if (ignorePop) return void (ignorePop = !1);
+        // קישור תזכורת (#group=) — fromHash שואל על סימונים שלא נשמרו, לא שואלים פעמיים
+        if (/^#group=/.test(location.hash)) return;
         // "חזרה" של הדפדפן/אנדרואיד כשיש סימונים שלא נשמרו: שואלים, ואם נשארים — מחזירים את ההיסטוריה צעד קדימה
         if (!(await confirmLeaveUnsaved())) return void ((ignorePop = !0), history.go(1));
         let st = ev.state || {},
@@ -4889,12 +4892,14 @@ function Q() {
     // קישור מתזכורת המאמן (worker/src/reminders.js): ‎#group=<id> פותח ישר את מסך הסימון של הקבוצה.
     // קבוצה שאינה של המאמן לא נמצאת ב-mt ולכן נשארים ברשימת הקבוצות.
     j(() => {
-      let fromHash = () => {
+      let fromHash = async () => {
         let id = (location.hash.match(/^#group=([\w-]+)$/) || [])[1];
         if (!id) return;
-        goToGroupScreen(id);
+        // סימונים שלא נשמרו: שואלים קודם. נשארים — רק מורידים את ה-hash מהכתובת
+        let ok = await confirmLeaveUnsaved();
+        ok && goToGroupScreen(id);
         try {
-          history.replaceState({ screen: "attendance", attGroup: id }, "", location.pathname + location.search);
+          history.replaceState(ok ? { screen: "attendance", attGroup: id } : history.state, "", location.pathname + location.search);
         } catch (e2) {}
       };
       return (

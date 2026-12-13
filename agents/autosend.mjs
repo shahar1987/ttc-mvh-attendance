@@ -38,8 +38,8 @@ export function welcomeText(p, g) {
   const sched = when ? `האימונים ${when}.\n` : "";
   const end = `כל שאלה, אפשר לכתוב לי כאן.\nנתראה באימון!\nשלום, ${CLUB}`;
   return isAdultGroup(g)
-    ? `היי ${first}, ברוכים הבאים למועדון! 🏓\nשמחים שהצטרפת לקבוצת ${g.name}, והשולחן כבר מחכה לך.\n${sched}${end}`
-    : `היי${parent ? " " + parent : ""}, איזה כיף! 🏓\n${gender ? `שמחים ש${name} ${gender === "f" ? "הצטרפה" : "הצטרף"} לקבוצת ${g.name}, והשולחן כבר מחכה ${gender === "f" ? "לה" : "לו"}` : `שמחים לקבל את ${name} לקבוצת ${g.name}, והשולחן כבר מחכה`}.\n${sched}${end}`;
+    ? `היי ${first}, ברוכים הבאים למועדון! 🏓\nשמחים שהצטרפת לקבוצת ${plain(g.name)}, והשולחן כבר מחכה לך.\n${sched}${end}`
+    : `היי${parent ? " " + parent : ""}, איזה כיף! 🏓\n${gender ? `שמחים ש${name} ${gender === "f" ? "הצטרפה" : "הצטרף"} לקבוצת ${plain(g.name)}, והשולחן כבר מחכה ${gender === "f" ? "לה" : "לו"}` : `שמחים לקבל את ${name} לקבוצת ${plain(g.name)}, והשולחן כבר מחכה`}.\n${sched}${end}`;
 }
 
 // 26.11 שלום אישר את הנוסח. נשלח פעם אחת, בערב של היום שבו נכנס למערכת כ"באימון ניסיון".
@@ -53,6 +53,11 @@ export function trialText(p, g, sameDay = true) {
   const enjoyed = gender ? `ש${first} ${gender === "f" ? "נהנתה" : "נהנה"}` : "שנהניתם";
   return `היי 🏓\nשמחים שהגעתם${day} לאימון ניסיון!\nמקווים ${enjoyed}. נתראה באימון הבא!\n${end}`;
 }
+
+// 13.12 (בדיקת אבטחה): שמות שמאמן כותב (ילד, הורה, קבוצה) נכנסים להודעות שיוצאות מהמספר של שלום.
+// כל הודעה עוברת כאן לפני השליחה: בלי קישורים, כתובות מייל או דומיינים, גם אם הוכנסו לשם הקבוצה. ירידות שורה נשמרות.
+const LINKISH = /\S*(?::\/\/|www\.|@)\S*|\S+\.(?:com|net|org|io|me|ly|app|link|site|xyz|info|co(?:\.il)?|il)(?:\/\S*)?(?=\s|$)/gi;
+export const noLinks = (s) => String(s || "").replace(LINKISH, "").replace(/[ \t]{2,}/g, " ").replace(/ +\n/g, "\n").trim();
 
 const rows = (o) => Object.entries(o || {}).map(([id, v]) => ({ id, ...v }));
 
@@ -81,7 +86,7 @@ export function plan(data, today, sent = new Set()) {
       }
     }
     if (!phone) return noPhone.push(who);
-    messages.push({ key, to: phone, text, who });
+    messages.push({ key, to: phone, text: noLinks(text), who });
   };
   // analyze לא סופר את היום בשתי היעדרויות (באפליקציה האימון עוד רץ); השליחה בערב, אז היום כבר נספר: כך ההודעה יוצאת באותו ערב, ומי שחזר היום לא מקבל
   const covered = new Set();

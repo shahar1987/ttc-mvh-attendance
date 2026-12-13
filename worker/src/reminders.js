@@ -253,7 +253,8 @@ async function report(store, wa, hits) {
       for (const { phone, who, text } of queued) pend[phone] = [...(pend[phone] || []), { who, text, at: new Date().toISOString() }].slice(-5);
       return { pendingDelivery: pend };
     });
-  // שקט כשהכול תקין (החלטת הבעלים 7.12): לא מציפים ב-"✓✓ קרא/ה" — מדווחים לבעלים רק על כשלי מסירה
+  // שקט כשהכול תקין (החלטת הבעלים 7.12): לא מציפים ב-"✓✓ קרא/ה" — מדווחים לבעלים רק על כשלי מסירה.
+  // ב-Claude Duet (OWNER_WHATSAPP=off) בלי טלפון וקישור לשליחה ידנית — 13.12, שלום ביקש בלי קישורים להורים
   const failed = hits.filter((h) => h.s.status !== "read");
   if (!failed.length) return hits;
   const bot = (await store.get("agentReports/bot")) || {};
@@ -262,7 +263,7 @@ async function report(store, wa, hits) {
       const { who, what, phone, s } = h;
       const e = s.errors?.[0] || {};
       const later = queued.includes(h) ? `\n⏳ תישלח אליו אוטומטית ברגע שיכתוב משהו לשולה` : "";
-      return `❌ ההודעה ל${who} לא נמסרה: ${what}\nסיבה: ${WHY[e.code] || e.error_data?.details || e.title || "לא ידוע"} (${e.code || "?"})${later}${phone ? `\nלשליחה ידנית: ${waLink(phone, h.text || "")}` : ""}`;
+      return `❌ ההודעה ל${who} לא נמסרה: ${what}\nסיבה: ${WHY[e.code] || e.error_data?.details || e.title || "לא ידוע"} (${e.code || "?"})${later}${phone && !wa?.ownerOff ? `\nלשליחה ידנית: ${waLink(phone, h.text || "")}` : ""}`;
     })
     .join("\n");
   await notifyOwner(wa, { lastOwnerMsgAt: bot.lastOwnerMsgAt, text, template: "agent_alert", templateParam: text.replace(/\n/g, " · ") });
