@@ -63,6 +63,7 @@ const rows = (o) => Object.entries(o || {}).map(([id, v]) => ({ id, ...v }));
 
 // data: {players, groups, attendance, cancellations} כמערכים. sent: מפתחות שכבר יצאו (יומן wa-sender).
 export function plan(data, today, sent = new Set()) {
+  const share = phoneSharing(data.players, data.attendance);
   data = withoutSilentGroups(data);
   const { players, groups } = data;
   const groupById = new Map(groups.map((g) => [g.id, g]));
@@ -90,33 +91,69 @@ export function plan(data, today, sent = new Set()) {
   };
   // analyze לא סופר את היום בשתי היעדרויות (באפליקציה האימון עוד רץ); השליחה בערב, אז היום כבר נספר: כך ההודעה יוצאת באותו ערב, ומי שחזר היום לא מקבל
   const covered = new Set();
+  // 13.12: מה שיוצא על היעדרות — לפי השחקן עצמו. אותו אדם שסומן "הגיע" ברשומה אחרת באותו יום: לא שולחים.
+  // טלפון של אדם אחר (שני שחקנים באותה קבוצה עם אותו מספר): נוסח בגוף שלישי עם שם השחקן, לא "לא הגעת".
+  const absenceMsg = (it) => {
+    if (share.cameAs(it.playerId, it.date)) return;
+    const others = share.others(it.playerId);
+    const t = absenceTemplate(others.length ? { ...it, adult: false, genderKnown: false } : it);
+    add(`${it.kind}:${it.date}:${it.groupId}:${it.playerId}`, it.phone, renderTemplate(t.name, t.params), share.who(it.playerId, it.playerName));
+  };
   for (const it of analyze({ ...data, today: addDays(today, 1) }).pending) {
     if (it.date < CUTOFF) continue;
     if (sent.has(`repeat:${it.dates[1]}:${it.groupId}:${it.playerId}`)) continue; // השלישית ברצף: כבר נשלחה על שתיים, הודעה הבאה אחרי עוד שתיים
-    const t = absenceTemplate(it);
-    add(`${it.kind}:${it.date}:${it.groupId}:${it.playerId}`, it.phone, renderTemplate(t.name, t.params), it.playerName);
+    absenceMsg(it);
     covered.add(`${it.date}:${it.groupId}:${it.playerId}`);
   }
   for (const it of singleAbsences(data, today)) {
     if (covered.has(`${it.date}:${it.groupId}:${it.playerId}`)) continue; // השנייה ברצף כבר קיבלה את הנוסח של שני האימונים
     if (sent.has(`repeat:${it.date}:${it.groupId}:${it.playerId}`)) continue;
-    const t = absenceTemplate(it);
-    add(`absence:${it.date}:${it.groupId}:${it.playerId}`, it.phone, renderTemplate(t.name, t.params), it.playerName);
+    absenceMsg({ ...it, kind: "absence" });
   }
+  const forPhone = (p, g) => (share.others(p.id).length ? { ...g, isAdultGroup: false } : g); // טלפון של מישהו אחר: לא פונים לשחקן בגוף שני
   for (const p of players) {
     const g = groupById.get(p.groupId);
     if (!g || g.deleted || !p.isActive || p.deleted || p.trial || p.welcomeSentAt) continue; // בניסיון: ברוך הבא רק כשעובר לקבוצה (שלום, 8.11)
     const since = p.registeredAt || p.joinDate; // מי שיצא מניסיון: מהיום שעבר לקבוצה, גם אם התחיל לפני CUTOFF
     if (!since || since < CUTOFF || since > today) continue;
-    add(`welcome:${since}:${g.id}:${p.id}`, isValidPhone(p.parentPhone) ? normalizePhone(p.parentPhone) : "", welcomeText(p, g), (p.name || "").trim());
+    add(`welcome:${since}:${g.id}:${p.id}`, isValidPhone(p.parentPhone) ? normalizePhone(p.parentPhone) : "", welcomeText(p, forPhone(p, g)), share.who(p.id, (p.name || "").trim()));
   }
   for (const p of players) {
     const g = groupById.get(p.groupId), since = p.joinDate;
     if (!g || g.deleted || !p.isActive || p.deleted || !p.trial || p.trialMsgSentAt) continue;
     if (!since || since < TRIAL_FROM || since < addDays(today, -1) || since > today) continue; // רק מי שנכנס היום או אתמול בלילה
-    add(`trial:${since}:${g.id}:${p.id}`, isValidPhone(p.parentPhone) ? normalizePhone(p.parentPhone) : "", trialText(p, g, since === today), (p.name || "").trim());
+    add(`trial:${since}:${g.id}:${p.id}`, isValidPhone(p.parentPhone) ? normalizePhone(p.parentPhone) : "", trialText(p, forPhone(p, g), since === today), share.who(p.id, (p.name || "").trim()));
   }
   return { today, messages, noPhone, stopped, stopKeys };
+}
+
+// 13.12 שלום: "סימנתי שהוא הגיע לאימון היום, ושלחת לו הודעה שהוא לא היה". שחקן שני נוסף לאותה קבוצה עם הטלפון של הראשון,
+// סומן "לא הגיע", וההודעה "שלום <השני>, ראינו שלא הגעת" יצאה לטלפון של הראשון, שהגיע. אותו אדם = אותו טלפון ואותו שם (בכל סדר מילים,
+// כמו "כהן נועם" ו"נועם כהן" במחנה ובקבוצה). שם אחר על אותו טלפון = אדם אחר (אחים, הורה וילד).
+const nameKey = (s) => String(s || "").replace(/[׳״'"`]/g, "").trim().split(/\s+/).filter(Boolean).sort().join(" ");
+export function phoneSharing(players = [], attendance = []) {
+  const byPhone = new Map(), byId = new Map();
+  for (const p of players) {
+    if (!p.isActive || p.deleted || !isValidPhone(p.parentPhone)) continue;
+    const ph = normalizePhone(p.parentPhone), rec = { id: p.id, name: (p.name || "").trim(), key: nameKey(p.name), ph };
+    byId.set(p.id, rec);
+    byPhone.set(ph, [...(byPhone.get(ph) || []), rec]);
+  }
+  const came = new Set(attendance.filter((a) => a.status === "Present").map((a) => `${a.playerId}:${a.date}`));
+  const others = (id) => {
+    const me = byId.get(id);
+    if (!me || !me.key) return [];
+    return [...new Set((byPhone.get(me.ph) || []).filter((r) => r.key && r.key !== me.key).map((r) => r.name))];
+  };
+  return {
+    others,
+    // אותו אדם ברשומה אחרת (קבוצה נוספת, מחנה) סומן "הגיע" באותו יום
+    cameAs: (id, date) => {
+      const me = byId.get(id);
+      return !!me && !!me.key && (byPhone.get(me.ph) || []).some((r) => r.id !== id && r.key === me.key && came.has(`${r.id}:${date}`));
+    },
+    who: (id, name) => { const o = others(id); return o.length ? `${name} (טלפון משותף עם ${o.join(", ")})` : name; },
+  };
 }
 
 // היעדרות אחת שעוד לא קיבלה הודעה: אימון שהתקיים (מישהו סומן "הגיע", לא בוטל), לא מוצדקת, המאמן לא שלח כבר,
