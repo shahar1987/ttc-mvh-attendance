@@ -435,7 +435,7 @@ function nt({ group: t, users: s, onClose: a, isAdmin: IA }) {
     ),
   );
 }
-function it({ groups: t, users: s, players: a, readOnly: RO }) {
+function it({ groups: t, users: s, players: a, readOnly: RO, isAdmin: IA }) {
   let [l, i] = b(null),
     [c, n] = b(""),
     [reassign, setReassign] = b({}),
@@ -612,6 +612,8 @@ function it({ groups: t, users: s, players: a, readOnly: RO }) {
           e.createElement(
             "div",
             { className: "flex items-center gap-1 shrink-0" },
+            // ארכיון עוצר גם את ההודעות האוטומטיות של הקבוצה, לכן רק מנהל
+            IA &&
             e.createElement(
               "button",
               {
@@ -5097,7 +5099,7 @@ function Q() {
         }),
       (canDo(s, "manageGroups") || vw) &&
         m === "groups" &&
-        e.createElement(it, { groups: i, users: l, players: statAllPlayers, readOnly: vw }),
+        e.createElement(it, { groups: i, users: l, players: statAllPlayers, readOnly: vw, isAdmin: r }),
       canDo(s, "phonebook") &&
         m === "phonebook" &&
         e.createElement(lt, {
