@@ -62,3 +62,30 @@ test("absenceDigest — בלי קישורים: רק מי שלא קיבל הוד�
   assert.match(text, /לא יצאה: מאמן ב: אין טלפון שמור/);
   assert.equal(absenceDigest([], []), "");
 });
+
+test("pruneFilledAttendance: התראה על נוכחות שמולאה בינתיים יוצאת מהרשימה, ומה שעדיין לא מולא נשאר", async () => {
+  const { pruneFilledAttendance } = await import("../src/ownerFeed.js");
+  const doc = {
+    ownerFeed: [
+      { id: "1", key: "attendance", text: "a", meta: { date: "2026-12-13", groups: ["g1"] } },
+      { id: "2", key: "attendance", text: "b", meta: { date: "2026-12-13", groups: ["g1", "g2"] } },
+      { id: "3", key: "github", text: "c" },
+    ],
+  };
+  const store = {
+    where: async (_c, _f, date) => (date === "2026-12-13" ? [{ groupId: "g1" }] : []),
+    update: async (_p, fn) => Object.assign(doc, fn(doc) || {}),
+  };
+  const { bot, removed } = await pruneFilledAttendance(store, doc);
+  assert.equal(removed, 1);
+  assert.deepEqual(bot.ownerFeed.map((x) => x.id), ["2", "3"]);
+  assert.deepEqual(doc.ownerFeed.map((x) => x.id), ["2", "3"]);
+});
+
+test("pushOwnerFeed שומר meta תקין בלבד", async () => {
+  const store = memStore();
+  await pushOwnerFeed(store, { text: "x", key: "attendance", meta: { date: "2026-12-13", groups: ["g1", "bad id!"] } });
+  await pushOwnerFeed(store, { text: "y", meta: { date: "nope", groups: ["g1"] } });
+  assert.deepEqual(store.doc.ownerFeed[0].meta, { date: "2026-12-13", groups: ["g1"] });
+  assert.equal(store.doc.ownerFeed[1].meta, undefined);
+});

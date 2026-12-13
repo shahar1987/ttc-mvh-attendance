@@ -67,9 +67,11 @@ export async function remindCoaches(env, store, wa, now = new Date()) {
   const marked = new Set(recs.map((a) => a.groupId));
   const lines = [];
   const targets = [];
+  const unmarked = [];
   for (const g of groups) {
     const hasPlayers = players.some((p) => p.groupId === g.id && p.isActive && !p.deleted);
     if (!hasPlayers || marked.has(g.id)) continue;
+    unmarked.push(g.id);
     for (const id of coachIds(g).filter((x) => !quiet.includes(x))) {
       const c = users.find((u) => u.id === id) || { name: "מאמן" };
       if (!isValidPhone(c.phone || "")) lines.push(`• ${g.name} — ${c.name}: אין טלפון שמור`);
@@ -101,7 +103,7 @@ export async function remindCoaches(env, store, wa, now = new Date()) {
     try {
       // ב-outbox כדי ששולה תוכל להראות את הקישורים שוב אם הסיכום יצא כתבנית קצרה (חלון 24 השעות סגור)
       await store.update("agentReports/bot", (cur) => ({ outbox: { ...outboxMap(cur.outbox), reminders: { at: now.toISOString(), text } } }));
-      await notifyOwner(wa, { lastOwnerMsgAt: bot.lastOwnerMsgAt, text, template: "agent_alert", templateParam: `${lines.length} מאמנים לא מילאו נוכחות היום (${sentCount} קיבלו תזכורת). אפשר להשיב כדי לקבל את הפרטים` });
+      await notifyOwner(wa, { key: "attendance", meta: { date: today, groups: unmarked }, lastOwnerMsgAt: bot.lastOwnerMsgAt, text, template: "agent_alert", templateParam: `${lines.length} מאמנים לא מילאו נוכחות היום (${sentCount} קיבלו תזכורת). אפשר להשיב כדי לקבל את הפרטים` });
     } catch (e) {
       // מאמנים כבר קיבלו תזכורת — לא מבטלים את הסימון, אחרת הם יקבלו אותה שוב ברבע השעה הבאה
       if (sentCount) throw e;

@@ -117,10 +117,10 @@ export async function sendTemplate(cfg, to, name, params = [], lang = "he", who 
 
 // הודעה לשולה: טקסט מלא אם היא כתבה לבוט ב-24 השעות האחרונות (חלון השירות של Meta),
 // אחרת תבנית עם שורת סיכום, והפרטים המלאים מחכים לה כשהיא עונה.
-export async function notifyOwner(cfg, { lastOwnerMsgAt, text, template, templateParam, buttons, replyTo, onSent, key }) {
+export async function notifyOwner(cfg, { lastOwnerMsgAt, text, template, templateParam, buttons, replyTo, onSent, key, meta }) {
   if (!cfg || !cfg.owner) return "skipped: WhatsApp not configured";
   if (cfg.ownerOff) {
-    if (ownerFeed) await ownerFeed({ text, key });
+    if (ownerFeed) await ownerFeed(meta ? { text, key, meta } : { text, key });
     return "duet";
   }
   const open = lastOwnerMsgAt && Date.now() - new Date(lastOwnerMsgAt).getTime() < 23 * 3600 * 1000;
