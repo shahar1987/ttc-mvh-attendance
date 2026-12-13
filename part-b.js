@@ -460,6 +460,7 @@ function it({ groups: t, users: s, players: a, readOnly: RO, isAdmin: IA }) {
     },
     // ארכיון: הקבוצה יורדת מהמסכים היומיים בלי לגעת בשחקנים ובנוכחות, ואפשר להחזיר אותה בכל רגע
     toggleArchive = async (o) => {
+      if (!IA) return;
       let arch = o.isActive === false;
       if (!(await askConfirm(arch ? `להחזיר את "${o.name}" לפעילות?` : `להעביר את "${o.name}" לארכיון? הקבוצה תרד מהמסכים, וכל הנוכחות והשחקנים שלה נשמרים. אפשר להחזיר אותה מכאן בכל רגע.`, { yes: arch ? "כן, להחזיר" : "כן, לארכיון" })))
         return;
@@ -471,6 +472,7 @@ function it({ groups: t, users: s, players: a, readOnly: RO, isAdmin: IA }) {
       }
     },
     m = async (o) => {
+      if (!IA) return;
       let x = a.filter((h) => h.groupId === o.id && h.isActive && !h.deleted);
       if (
         !(await askConfirm(
@@ -622,6 +624,8 @@ function it({ groups: t, users: s, players: a, readOnly: RO, isAdmin: IA }) {
               },
               arch ? "להחזיר" : "לארכיון",
             ),
+            // מחיקת קבוצה — רק מנהל (13.12, שלום: "מאמנים לא יכולים למחוק קבוצה")
+            IA &&
             e.createElement(
               "button",
               {
