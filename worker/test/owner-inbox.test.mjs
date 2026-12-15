@@ -99,7 +99,9 @@ test("דשבורד — קישור כניסה שעובד פעם אחת, בפרי�
   const r = await post();
   assert.equal(r.status, 303);
   assert.match(r.headers.get("set-cookie"), /__Host-ads=[0-9a-f]{64}/);
-  assert.equal((await post()).status, 403, "הקישור לא עובד פעם שנייה");
+  assert.equal((await post()).status, 303, "לחיצה כפולה בתוך דקה עדיין נכנסת");
+  s.store.docs["agentReports/bot"].keys["ads-login"].exp = Date.now() - 1;
+  assert.equal((await post()).status, 403, "אחרי הדקה הקישור לא עובד");
 });
 
 test("דשבורד — בקשה ישנה משעתיים לא מוציאה קישור", async () => {

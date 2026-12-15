@@ -31,7 +31,7 @@ assert.match(dashboardHtml({}, null, NOW), /עוד לא נאספו נתונים/
 
 const env = { META_APP_SECRET: "s" };
 const sdocs = { "agentReports/insights": insights, "agentReports/bot": {} };
-const store = { get: async (p) => sdocs[p] || {}, merge: async (p, v) => (sdocs[p] = { ...(sdocs[p] || {}), ...v }), update: async (p, f) => (sdocs[p] = f(sdocs[p] || {})) };
+const store = { get: async (p) => sdocs[p] || {}, merge: async (p, v) => (sdocs[p] = { ...(sdocs[p] || {}), ...v }), update: async (p, f) => { const v = f(sdocs[p] || {}); if (v) sdocs[p] = { ...(sdocs[p] || {}), ...v }; } };
 assert.equal((await dashboardRoute(new Request("https://w/dashboard?t=bad"), env, store)).status, 401, "הקישור הקבוע הישן כבר לא פותח");
 assert.equal((await dashboardRoute(new Request("https://w/dashboard"), env, store)).status, 401, "בלי עוגייה — אסור");
 const link = await dashboardLoginUrl(store, "https://w");
@@ -43,7 +43,13 @@ const li = await dashboardRoute(post(k), env, store);
 assert.equal(li.status, 303);
 const cookie = li.headers.get("set-cookie").split(";")[0];
 assert.match(cookie, /^__Host-ads=[0-9a-f]{64}$/);
-assert.equal((await dashboardRoute(post(k), env, store)).status, 403, "קישור נוצל — לא נכנסים שוב");
+assert.equal((await dashboardRoute(post(k), env, store)).status, 303, "לחיצה כפולה על כניסה בתוך דקה — עדיין נכנסים (15.12)");
+assert.ok(sdocs["agentReports/bot"].keys["ads-login"].used, "המפתח מסומן כנוצל");
+assert.ok(sdocs["agentReports/bot"].keys["ads-login"].exp <= Date.now() + 60 * 1000, "ונשאר לכל היותר דקה");
+sdocs["agentReports/bot"].keys["ads-login"].exp = Date.now() - 1; // עברה הדקה
+const gone = await dashboardRoute(post(k), env, store);
+assert.equal(gone.status, 403, "קישור נוצל ועברה דקה — לא נכנסים שוב");
+assert.match(await gone.text(), /href="\/dashboard"/, "בדף 'לא פעיל' יש קישור לדשבורד למי שכבר נכנס");
 const ok = await dashboardRoute(new Request("https://w/dashboard", { headers: { cookie } }), env, store);
 assert.equal(ok.status, 200);
 assert.match(await ok.text(), /דשבורד פרסום/);

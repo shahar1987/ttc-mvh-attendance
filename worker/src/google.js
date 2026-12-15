@@ -35,6 +35,15 @@ export async function dropKey(store, label) {
   const bot = (await store.get("agentReports/bot")) || {};
   await store.merge("agentReports/bot", { keys: { ...(bot.keys || {}), [label]: null } });
 }
+// מפתח שנוצל: במקום למחוק מיד, משאירים אותו עוד דקה. לחיצה כפולה על "כניסה" שולחת שתי בקשות,
+// והשנייה הייתה מקבלת "הקישור כבר לא פעיל" ומסתירה את הכניסה שהצליחה (15.12). אחרי דקה הוא פג כרגיל.
+export async function spendKey(store, label, graceMs = 60 * 1000) {
+  await store.update("agentReports/bot", (cur) => {
+    const e = cur?.keys?.[label];
+    if (!e) return null;
+    return { keys: { ...(cur.keys || {}), [label]: { ...e, exp: Math.min(e.exp, Date.now() + graceMs), used: true } } };
+  });
+}
 export const connectLink = async (store, origin) => `${origin}/google/start?k=${await issueKey(store, "google")}`;
 
 // מפתח ה-OAuth: מ-Cloudflare אם הוגדר שם, אחרת ממה שהבעלים הדביק בדף /google/start (נשמר ב-agentReports/google)
