@@ -28,7 +28,7 @@ const ADS_DAYS = 14;
 const SEC = { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "x-robots-tag": "noindex, nofollow", "x-content-type-options": "nosniff", "x-frame-options": "DENY", "referrer-policy": "no-referrer", "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'; img-src 'self' data: https:; font-src https:; form-action 'self'; base-uri 'none'; frame-ancestors 'none'" };
 const hex = (n) => [...crypto.getRandomValues(new Uint8Array(n))].map((b) => b.toString(16).padStart(2, "0")).join("");
 const page = (msg, status = 200, extra = {}) => new Response(`<!doctype html><html lang="he" dir="rtl"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><meta name="robots" content="noindex"><title>דשבורד פרסום</title><body style="font:20px/1.5 system-ui;padding:24px;max-width:480px;margin:auto">${msg}</body></html>`, { status, headers: { ...SEC, ...extra } });
-const ADS_NO_ACCESS = `<h2>הכניסה רק מהוואטסאפ</h2><p>כתוב לשולה "דשבורד", ופתח את הקישור שתקבל.</p>`;
+const ADS_NO_ACCESS = `<h2>צריך קישור כניסה</h2><p>כתוב "דשבורד" בצ'אט של Claude, ופתח את הקישור שתקבל.</p>`;
 const adsCookie = (req) => (req.headers.get("cookie") || "").split(/;\s*/).find((c) => c.startsWith(`${ADS_COOKIE}=`))?.slice(ADS_COOKIE.length + 1) || "";
 export async function adsSession(req, store) {
   const t = adsCookie(req);
@@ -38,7 +38,7 @@ export async function adsSession(req, store) {
 }
 async function adsLogin(req, store) {
   if (await adsSession(req, store)) return new Response("", { status: 303, headers: { location: "/dashboard" } });
-  const gone = page(`<h2>הקישור כבר לא פעיל</h2><p>כתוב לשולה "דשבורד" לקישור חדש.</p>`, 403);
+  const gone = page(`<h2>הקישור כבר לא פעיל</h2><p>כתוב "דשבורד" בצ'אט של Claude לקישור חדש.</p>`, 403);
   if (req.method === "GET") {
     const k = new URL(req.url).searchParams.get("k") || "";
     if (!(await checkKey(store, "ads-login", k))) return gone;
@@ -61,7 +61,7 @@ export async function dailyDashboard(env, store, origin, send) {
   if (!updatedAt || bot.dashboardSentFor === updatedAt) return "dashboard: nothing new";
   const o = origin || bot.workerUrl;
   if (!o) return "dashboard: no origin";
-  await send(`📊 הדשבורד התעדכן מפייסבוק ומאינסטגרם:\n${dashboardUrl(o)}\n(לא נכנס? כתוב "דשבורד" לקישור כניסה)`);
+  await send(`📊 הדשבורד התעדכן מפייסבוק ומאינסטגרם:\n${dashboardUrl(o)}\n(לא נכנס? כתוב "דשבורד" בצ'אט של Claude לקישור כניסה)`);
   await store.merge("agentReports/bot", { dashboardSentFor: updatedAt });
   return "dashboard: sent";
 }

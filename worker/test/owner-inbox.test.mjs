@@ -1,7 +1,7 @@
 // 📥 אישורים מ-Claude Duet: owner_inbox ב-shula-tools ← ה-worker מבצע רק פקודות רישום/טופל, ומחזיר תוצאה ל-owner_feed
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { parseCommand, runOwnerInbox, INBOX_KEY } from "../src/ownerInbox.js";
+import { parseCommand, runOwnerInbox, INBOX_KEY, LOGIN_FEED_KEY } from "../src/ownerInbox.js";
 
 test("parseCommand — רק הצורות הנתמכות", () => {
   assert.deepEqual(parseCommand("אשר ר1,ר3").args, { numbers: [1, 3], approve: true });
@@ -70,4 +70,45 @@ test("אין בקשות — לא כותב כלום", async () => {
   const s = setup(null);
   assert.equal(await runOwnerInbox(s.env, s.store, {}, NOW, s.tools), "owner_inbox: 0");
   assert.equal(s.store.docs["agentReports/bot"].ownerFeed, undefined);
+});
+
+// 📊 "דשבורד" מ-Claude Duet (15.12): קישור כניסה חד-פעמי עולה ל-owner_feed בפריט נפרד, בלי לבדוק את תאריך הדוח
+test("parseCommand — דשבורד", () => {
+  assert.equal(parseCommand("דשבורד").tool, "dashboard_login");
+  assert.equal(parseCommand(" כניסה לדשבורד ").tool, "dashboard_login");
+  assert.equal(parseCommand("דשבורד הפרסום").tool, "dashboard_login");
+  assert.equal(parseCommand("דשבורד ותשלח לכולם"), null);
+});
+
+test("דשבורד — קישור כניסה שעובד פעם אחת, בפריט משלו ב-feed", async () => {
+  const s = setup([
+    { id: "d1", text: "דשבורד", at: "2026-12-13T08:50:00Z" },
+    { id: "d2", text: "דשבורד", at: "2026-12-13T08:55:00Z" },
+  ]);
+  s.env.PUBLIC_URL = "https://w";
+  assert.equal(await runOwnerInbox(s.env, s.store, s.store.docs["agentReports/bot"], NOW, s.tools), "owner_inbox: 2");
+  assert.equal(s.calls.length, 0);
+  const feed = s.store.docs["agentReports/bot"].ownerFeed;
+  assert.equal(feed.length, 1, "קישור אחד גם לשתי בקשות, ובלי פריט 'ביצעתי'");
+  assert.equal(feed[0].key, LOGIN_FEED_KEY);
+  const link = feed[0].text.match(/https:\/\/w\/dashboard\/login\?k=[0-9a-f]{32}/)[0];
+  const { dashboardRoute } = await import("../src/dashboard.js");
+  assert.equal((await dashboardRoute(new Request(link), s.env, s.store)).status, 200, "דף הכניסה נפתח");
+  const body = new URLSearchParams({ k: new URL(link).searchParams.get("k") });
+  const post = () => dashboardRoute(new Request("https://w/dashboard/login", { method: "POST", body }), s.env, s.store);
+  const r = await post();
+  assert.equal(r.status, 303);
+  assert.match(r.headers.get("set-cookie"), /__Host-ads=[0-9a-f]{64}/);
+  assert.equal((await post()).status, 403, "הקישור לא עובד פעם שנייה");
+});
+
+test("דשבורד — בקשה ישנה משעתיים לא מוציאה קישור", async () => {
+  const s = setup([{ id: "d3", text: "דשבורד", at: "2026-12-13T06:00:00Z" }]);
+  s.env.PUBLIC_URL = "https://w";
+  await runOwnerInbox(s.env, s.store, s.store.docs["agentReports/bot"], NOW, s.tools);
+  const feed = s.store.docs["agentReports/bot"].ownerFeed;
+  assert.equal(feed.length, 1);
+  assert.equal(feed[0].key, "inbox");
+  assert.match(feed[0].text, /חיכתה יותר משעתיים/);
+  assert.doesNotMatch(feed[0].text, /login\?k=/);
 });
