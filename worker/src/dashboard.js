@@ -1,7 +1,7 @@
 // 📊 דשבורד פרסום: דף פרטי (קישור חתום, בלי התחברות) שמציג את מה שסוכן הנתונים (agents/insights.mjs) אסף
 // מ-Meta הלילה: עוקבים, פוסטים מתוזמנים בפייסבוק, פוסט שמחכה ל"כן", חשיפה לכל פוסט וממוצע לפי סוג.
 // קריאה בלבד: לא נוגע ב-Meta ולא בשום מסמך. מספר שלא ידוע מוצג "לא זמין", אף פעם לא 0.
-import { issueKey, checkKey, dropKey } from "./google.js";
+import { issueKey, checkKey, spendKey } from "./google.js";
 import { sha256 } from "./inbox.js";
 import { notifyOwner } from "../../agents/lib/whatsapp.mjs";
 import { outboxMap } from "./queue.js";
@@ -38,7 +38,7 @@ export async function adsSession(req, store) {
 }
 async function adsLogin(req, store) {
   if (await adsSession(req, store)) return new Response("", { status: 303, headers: { location: "/dashboard" } });
-  const gone = page(`<h2>הקישור כבר לא פעיל</h2><p>כתוב "דשבורד" בצ'אט של Claude לקישור חדש.</p>`, 403);
+  const gone = page(`<h2>הקישור כבר לא פעיל</h2><p>כתוב "דשבורד" בצ'אט של Claude לקישור חדש.</p><p><a href="/dashboard">אם כבר נכנסת, לדשבורד</a></p>`, 403);
   if (req.method === "GET") {
     const k = new URL(req.url).searchParams.get("k") || "";
     if (!(await checkKey(store, "ads-login", k))) return gone;
@@ -46,7 +46,7 @@ async function adsLogin(req, store) {
   }
   const k = String((await req.formData()).get("k") || "");
   if (!(await checkKey(store, "ads-login", k))) return gone;
-  await dropKey(store, "ads-login");
+  await spendKey(store, "ads-login");
   const t = hex(32);
   const h = await sha256(t);
   await store.update(ADS_AUTH, (cur) => ({ sessions: [...((cur || {}).sessions || []).filter((x) => x.exp > Date.now()), { hash: h, exp: Date.now() + ADS_DAYS * 864e5 }].slice(-3) }));
