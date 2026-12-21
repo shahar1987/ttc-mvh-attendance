@@ -1,0 +1,32 @@
+name: Portal cleanup (one-off)
+
+# מחיקה חד-פעמית של נתוני לוח המועדון ומרוץ העגור (scripts/portal_cleanup.mjs). הפעלה ידנית בלבד,
+# עם המילה delete-portal. אחרי שרץ בהצלחה — אפשר למחוק את הקובץ הזה ואת הסקריפט.
+on:
+  workflow_dispatch:
+    inputs:
+      confirm:
+        description: "להקליד delete-portal"
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  cleanup:
+    if: inputs.confirm == 'delete-portal'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - name: Install dependencies
+        working-directory: agents
+        run: npm ci --no-audit --no-fund
+      - name: Delete portal data
+        env:
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+          CONFIRM: ${{ inputs.confirm }}
+        run: node scripts/portal_cleanup.mjs

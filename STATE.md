@@ -1,3 +1,12 @@
+## [שוחרר 21.12] 2026-12-21 — הסרת לוח המועדון (הפורטל) ומרוץ העגור (שלום: "מחק... אני לא צריך אותו יותר", בחר "למחוק הכל")
+סוג: 🔒 נתונים וחוקים — שלום החליט במפורש: למחוק הכל, כולל הריפו, ההרשמות והנתונים.
+- חוקי Firestore: הוסרו כל הסעיפים של הלוח (boardMembers, boardMemberMatches, eventSignups, eventSignupExports, pushTokens, boardPublic, boardPosts, boardImages, boardVisits, boardManagers, pushRequests) והפונקציות isGoogleUser/isBoardOwner/isBoardManager. הכלל האחרון חוסם אותם עכשיו. system/boardOwner נשאר — טופס ההצטרפות (isJoinOwner) משתמש בו.
+- נמחקו: gameday.yml, send-push.yml, הסקריפטים match_board_members, export_event_signups (+event_sheets.json), push_queue, referrals, gameday, send_push והבדיקות שלהם. ה-worker לא מפעיל יותר את gameday.
+- board-members.yml נשאר בשם הזה (ה-worker מפעיל אותו) ומריץ רק כניסות צוות, גיליון התלבושת וגיליון הסטטוס. safeCell/israelTime עברו ל-scripts/sheet_cells.mjs.
+- מחיקת הנתונים: portal-cleanup.yml (ידני, delete-portal) מוחק את האוספים ואת חשבונות הגוגל של נרשמי הלוח בלבד (לא צוות, לא מי שיש לו סיסמה). admin_tool כבר לא בודק boardMembers.
+- גיליון המארגנים של מרוץ העגור לא נמחק — הוא של המארגנים.
+- בודק: agents ירוק (151), worker ירוק, privacy-guard תקין. בדיקות החוקים רצות ב-CI לפני הפריסה.
+
 ## [שוחרר 21.12] 2026-12-21 — כניסה לדשבורד הפרסום עם גוגל (שלום: "המפתח של הכניסה צריך להיות של גוגל")
 סוג: ✨ קטן (worker/src/dashboard.js, worker/src/google.js, worker/src/index.js; בלי נתוני נוכחות, בלי חוקים).
 - כפתור "כניסה עם גוגל" בדף הדשבורד. /dashboard/google ← גוגל (openid email) ← /google/callback (אותה כתובת חזרה שכבר רשומה במפתח ה-OAuth, מפתח מצב נפרד ads-google).

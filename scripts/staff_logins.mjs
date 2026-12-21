@@ -12,7 +12,7 @@ import { pathToFileURL } from "node:url";
 import { firestore, loadAll } from "../agents/lib/firebase.mjs";
 import { enqueueOwner } from "../agents/lib/owner.mjs";
 
-// firebase-admin מותקן ב-agents/ — אותו מופע ש-firestore() מאתחל (כמו send_push.mjs)
+// firebase-admin מותקן ב-agents/ — אותו מופע ש-firestore() מאתחל 
 const { getAuth } = createRequire(new URL("../agents/package.json", import.meta.url))("firebase-admin/auth");
 
 const STAFF = ["admin", "coach", "viewer"];

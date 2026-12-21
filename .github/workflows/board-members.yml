@@ -1,14 +1,8 @@
-name: Board members match
+name: Staff and sheets sync
 
-# מתאים את מי שנרשם בלוח המועדון (boardMembers) לכרטיס שחקן לפי טלפון
-# (scripts/match_board_members.mjs) וכותב את התוצאה ל-boardMemberMatches — מוצג בדף הניהול בפורטל
-# (בעל הלוח בלבד). נרשם חדש שלא נמצא — הודעה לשולה בוואטסאפ
-# דרך התור של הבוט (agentReports/bot.outboxQueue), כמו agents/alert.mjs.
-# שלב שני: הרשמות לאירועים (eventSignups) עוברות לגיליון של המארגנים (scripts/export_event_signups.mjs,
-# scripts/event_sheets.json), ושולה מקבלת הודעה אחת עם הנרשמים החדשים.
-# גם: התראות שבעל הלוח ביקש מדף הניהול בפורטל (scripts/push_queue.mjs, pushRequests).
-# בדיקה: אנשי צוות שלא יכולים להיכנס לאפליקציית הנוכחות (scripts/staff_logins.mjs).
-# שלב שלישי: טבלת "הבאת חבר" של החודש למסמך הציבורי boardPublic/referrals (scripts/referrals.mjs).
+# כל שעה: אנשי צוות שלא יכולים להיכנס לאפליקציית הנוכחות (scripts/staff_logins.mjs),
+# גיליון מידות התלבושת (scripts/uniform_sheet.mjs) וגיליון סטטוס הרישום (scripts/status_sheet.mjs).
+# (שם הקובץ נשאר board-members.yml כי ה-worker מפעיל אותו בשם הזה. לוח המועדון עצמו הוסר ב-21.12.2026.)
 #
 # משתמש ב-service account הקיים (FIREBASE_SERVICE_ACCOUNT). אין סוד נוסף.
 #
@@ -42,32 +36,7 @@ jobs:
         working-directory: agents
         run: npm ci --no-audit --no-fund
 
-      - name: Match board members to players
-        env:
-          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
-        run: node scripts/match_board_members.mjs
-
-      - name: Export event signups to the organisers' sheet
-        if: success() || failure()
-        env:
-          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
-        run: node scripts/export_event_signups.mjs
-
-      - name: Push notifications requested from the portal admin page (pushRequests)
-        if: success() || failure()
-        env:
-          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
-        run: node scripts/push_queue.mjs
-
-      - name: Referrals leaderboard (boardPublic/referrals)
-        if: success() || failure()
-        env:
-          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
-        run: node scripts/referrals.mjs
-
-      # כניסה עם Google בלוח מוחקת סיסמה של צוות עם אותו אימייל — לכן הבדיקה כאן, אחרי ההתאמה
       - name: Staff who cannot sign in to the attendance app (scripts/staff_logins.mjs)
-        if: success() || failure()
         env:
           FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
         run: node scripts/staff_logins.mjs
@@ -86,11 +55,11 @@ jobs:
           FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
         run: node scripts/status_sheet.mjs
 
-      - name: Tell the owner on WhatsApp that the match or export failed
+      - name: Tell the owner that a sync step failed
         if: failure()
         working-directory: agents
         env:
           FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
           ALERT_KEY: board-members
-          ALERT_TEXT: "❌ התאמת הנרשמים באפליקציית המועדון לשחקנים, העברת ההרשמות לאירועים לגיליון טבלת הבאת חבר גיליון מידות התלבושת או גיליון סטטוס הרישום נכשלו. פרטים: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+          ALERT_TEXT: "❌ בדיקת כניסות הצוות, גיליון מידות התלבושת או גיליון סטטוס הרישום נכשלו. פרטים: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
         run: node alert.mjs

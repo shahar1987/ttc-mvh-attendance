@@ -10,14 +10,14 @@
 // שורה חדשה בגיליון עם שם וטלפון תקין נוצרת כשחקן באפליקציה (autosend שולח לו ברוכים הבאים). בלי טלפון השורה ממתינה:
 // ההרצה עלולה לתפוס שורה באמצע הקלדה, ושחקן שנוצר בלי טלפון לא יקבל הודעה לעולם.
 // שם, הורה, טלפון ותאריך הצטרפות (planFields): רק מהאפליקציה לגיליון. האפליקציה קובעת (5.12).
-// רץ מ-board-members.yml פעם בשעה. הריפו ציבורי: ליומן ההרצה מודפסים רק מספרים.
+// רץ מ-board-members.yml (סנכרון גיליונות וצוות) פעם בשעה. הריפו ציבורי: ליומן ההרצה מודפסים רק מספרים.
 //   FIREBASE_SERVICE_ACCOUNT=... node scripts/status_sheet.mjs   (אחרי `cd agents && npm ci`)
 import { createHash } from "node:crypto";
 import { createRequire } from "node:module";
 import { pathToFileURL } from "node:url";
 import { firestore, loadAll } from "../agents/lib/firebase.mjs";
 import { isValidPhone, normalizePhone } from "../agents/lib/analysis.mjs";
-import { safeCell } from "./export_event_signups.mjs";
+import { safeCell } from "./sheet_cells.mjs";
 import { fetchRetry, finish } from "./sheets_retry.mjs";
 import { CUTOFF } from "../agents/autosend.mjs";
 

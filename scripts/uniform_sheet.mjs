@@ -10,7 +10,7 @@ import { pathToFileURL } from "node:url";
 import vm from "node:vm";
 import { fetchRetry, finish } from "./sheets_retry.mjs";
 import { firestore, loadAll } from "../agents/lib/firebase.mjs";
-import { israelTime, safeCell } from "./export_event_signups.mjs";
+import { israelTime, safeCell } from "./sheet_cells.mjs";
 
 const { JWT } = createRequire(new URL("../agents/package.json", import.meta.url))("google-auth-library");
 
