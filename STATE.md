@@ -3,7 +3,7 @@
 - חוקי Firestore: הוסרו כל הסעיפים של הלוח (boardMembers, boardMemberMatches, eventSignups, eventSignupExports, pushTokens, boardPublic, boardPosts, boardImages, boardVisits, boardManagers, pushRequests) והפונקציות isGoogleUser/isBoardOwner/isBoardManager. הכלל האחרון חוסם אותם עכשיו. system/boardOwner נשאר — טופס ההצטרפות (isJoinOwner) משתמש בו.
 - נמחקו: gameday.yml, send-push.yml, הסקריפטים match_board_members, export_event_signups (+event_sheets.json), push_queue, referrals, gameday, send_push והבדיקות שלהם. ה-worker לא מפעיל יותר את gameday.
 - board-members.yml נשאר בשם הזה (ה-worker מפעיל אותו) ומריץ רק כניסות צוות, גיליון התלבושת וגיליון הסטטוס. safeCell/israelTime עברו ל-scripts/sheet_cells.mjs.
-- מחיקת הנתונים: portal-cleanup.yml (ידני, delete-portal) מוחק את האוספים ואת חשבונות הגוגל של נרשמי הלוח בלבד (לא צוות, לא מי שיש לו סיסמה). admin_tool כבר לא בודק boardMembers.
+- מחיקת הנתונים (רץ 21.12, הסקריפט החד-פעמי הוסר אחרי ההרצה): portal-cleanup.yml מחק את האוספים ואת חשבונות הגוגל של נרשמי הלוח בלבד (לא צוות, לא מי שיש לו סיסמה). admin_tool כבר לא בודק boardMembers.
 - גיליון המארגנים של מרוץ העגור לא נמחק — הוא של המארגנים.
 - בודק: agents ירוק (151), worker ירוק, privacy-guard תקין. בדיקות החוקים רצות ב-CI לפני הפריסה.
 
