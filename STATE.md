@@ -1,7 +1,7 @@
 ## [שוחרר 21.12] 2026-12-21 — הסרת הגג הסולארי מהבוט (שלום: "אתה יכול למחוק את הגג הסולרי, לא צריך אותו")
 סוג: 🎨 מחיקת פיצ'ר (worker בלבד; בלי נוכחות, בלי חוקים).
 - נמחקו solar.js, solar-dashboard.js, solar-report.js, solar-icons.js ו-solar.test.mjs. מ-index.js ירדו הנתיב /solar/, ה-cron "10 5-16 * * *", solarWatch, כלי הגג של המודל ו-teller (רק הגג השתמש בו). כלי solar_* ירדו גם מבדיקות gates/company.
-- נשאר לטיפול (לא נמחק בלי אישור): המסמכים agentReports/solar ו-agentReports/solarAuth ב-Firestore, והסוד SHELLY_KEY ב-worker.
+- נמחקו גם (שלום אישר "למחוק הכל"): המסמכים agentReports/solar ו-agentReports/solarAuth ב-Firestore והסוד SHELLY_KEY ב-worker, ב-workflow חד-פעמי שהוסר אחרי ההרצה.
 - בודק: worker ירוק, agents 150/150, privacy-guard תקין, wrangler dry-run עבר.
 
 ## [שוחרר 21.12] 2026-12-21 — ממצאי codegraph / nano-coding (שלום: "תתקן הכל")
