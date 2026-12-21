@@ -12,7 +12,7 @@ function ActivityRings({ outer, inner }) {
     "svg",
     { width: 96, height: 96, viewBox: "0 0 96 96", "aria-hidden": "true", className: "shrink-0" },
     ...ring(40, 12, outer, "#E4EEF9", "#3B82D6"),
-    ...ring(24, 10, inner, "#E3EFEB", "#5E9E8C"),
+    ...ring(24, 10, inner, "#E3EFEB", "#447D6D"),
   );
 }
 function roleKey(v) {
@@ -2072,7 +2072,7 @@ function JoinOwnerScreen({ groups: G, players: PL }) {
       ),
     reject = (r) => askConfirm(`למחוק את הבקשה של ${r.child}?`, { yes: "כן, למחוק", danger: !0 }).then((ok) => ok && act(r, () => {})),
     on = !!(cfg && cfg.enabled && cfg.code),
-    pill = (active) => `min-h-[40px] px-3.5 rounded-full text-sm font-semibold ${active ? "bg-[#3B82D6] text-white" : "bg-slate-100 text-slate-600"}`;
+    pill = (active) => `min-h-[40px] px-3.5 rounded-full text-sm font-semibold ${active ? "bg-[#2F6DB5] text-white" : "bg-slate-100 text-slate-600"}`;
   return e.createElement(
     "div",
     { className: "px-4 pt-4 pb-6 flex flex-col gap-4 text-right" },
@@ -2122,7 +2122,7 @@ function JoinOwnerScreen({ groups: G, players: PL }) {
                 { className: "grid grid-cols-[1fr_1fr_auto] gap-2" },
                 e.createElement(
                   "button",
-                  { disabled: busy === r.id || !gidOf(r), onClick: () => approve(r), className: "min-h-[48px] rounded-full bg-[#5E9E8C] text-white font-bold disabled:opacity-50" },
+                  { disabled: busy === r.id || !gidOf(r), onClick: () => approve(r), className: "min-h-[48px] rounded-full bg-[#447D6D] text-white font-bold disabled:opacity-50" },
                   ms.length ? "בכל זאת ילד חדש — להוסיף" : "הוספה לקבוצה",
                 ),
                 e.createElement(
@@ -2146,7 +2146,7 @@ function JoinOwnerScreen({ groups: G, players: PL }) {
           e.createElement("input", {
             type: "checkbox",
             checked: on,
-            className: "w-6 h-6 accent-[#5E9E8C]",
+            className: "w-6 h-6 accent-[#447D6D]",
             onChange: (ev) => save(ev.target.checked ? { enabled: !0, code: cfg.code || newCode() } : { enabled: !1 }),
           }),
         ),
@@ -2158,11 +2158,11 @@ function JoinOwnerScreen({ groups: G, players: PL }) {
               "button",
               {
                 onClick: () => navigator.clipboard && navigator.clipboard.writeText(link).then(() => (setCopied(!0), setTimeout(() => setCopied(!1), 2e3))),
-                className: "min-h-[48px] rounded-full bg-[#3B82D6] text-white font-bold",
+                className: "min-h-[48px] rounded-full bg-[#2F6DB5] text-white font-bold",
               },
               copied ? "הועתק ✓" : "העתקת קישור",
             ),
-            e.createElement("a", { href: `${JOIN_URL}/print?k=${cfg.code}`, target: "_blank", rel: "noopener", className: "min-h-[48px] rounded-full bg-[#5E9E8C] text-white font-bold grid place-items-center" }, "דף להדפסה"),
+            e.createElement("a", { href: `${JOIN_URL}/print?k=${cfg.code}`, target: "_blank", rel: "noopener", className: "min-h-[48px] rounded-full bg-[#447D6D] text-white font-bold grid place-items-center" }, "דף להדפסה"),
             e.createElement(
               "button",
               {
@@ -3346,7 +3346,7 @@ function GroupInsights({ group: g, players: roster, attendance: all }) {
             w.pct === null
               ? e.createElement("span", { className: "text-xs text-slate-400 mb-1" }, "–")
               : e.createElement("div", {
-                  className: `w-full max-w-[28px] rounded-t-md rounded-b-sm ${w === latest ? "bg-[#3B82D6]" : "bg-[#D3E3F6]"}`,
+                  className: `w-full max-w-[28px] rounded-t-md rounded-b-sm ${w === latest ? "bg-[#2F6DB5]" : "bg-[#D3E3F6]"}`,
                   style: { height: Math.max(w.pct, 3) + "%" },
                 }),
           ),
@@ -4146,7 +4146,7 @@ function re({
                 "span",
                 {
                   "aria-hidden": "true",
-                  className: `w-[30px] h-[30px] rounded-full grid place-items-center shrink-0 text-sm font-bold ${absent ? "bg-red-50 border-2 border-red-400 text-red-500" : w === "Present" ? "bg-[#5E9E8C] text-white" : "bg-white border-2 border-slate-300"}`,
+                  className: `w-[30px] h-[30px] rounded-full grid place-items-center shrink-0 text-sm font-bold ${absent ? "bg-red-50 border-2 border-red-400 text-red-500" : w === "Present" ? "bg-[#447D6D] text-white" : "bg-white border-2 border-slate-300"}`,
                 },
                 absent ? "✕" : w === "Present" ? "✓" : "",
               ),
@@ -4169,7 +4169,7 @@ function re({
                   {
                     onClick: () => EP(p),
                     className:
-                      "min-w-[44px] min-h-[44px] flex items-center justify-center text-slate-300 shrink-0",
+                      "min-w-[44px] min-h-[44px] flex items-center justify-center text-slate-400 shrink-0",
                     "aria-label": `${p.name} · עריכת פרטי שחקן`,
                   },
                   e.createElement($e, { className: "w-4 h-4" }),
@@ -4365,7 +4365,7 @@ function mt({
           { className: "px-4 pt-4 pb-6 flex flex-col gap-4" },
           e.createElement(MissingDaysCard, {
             items: myMissing.filter((r) => r.group.id === h.id),
-            actionLabel: "מילוי עכשיו",
+            actionLabel: "מילוי",
             onAction: RO ? null : (r) => onFillDate && onFillDate(r.group.id, r.date),
           }),
           e.createElement(re, {
@@ -4489,14 +4489,14 @@ function mt({
                   )
                 : e.createElement(
                     "span",
-                    { className: "shrink-0 min-h-[44px] px-5 rounded-full bg-[#3B82D6] text-white font-bold flex items-center" },
+                    { className: "shrink-0 min-h-[44px] px-5 rounded-full bg-[#2F6DB5] text-white font-bold flex items-center" },
                     "מילוי",
                   ),
             );
           }),
           e.createElement(MissingDaysCard, {
             items: myMissing,
-            actionLabel: "מילוי עכשיו",
+            actionLabel: "מילוי",
             onAction: RO ? null : (r) => onFillDate && onFillDate(r.group.id, r.date),
           }),
           otherGroups.length > 0 &&
