@@ -1,0 +1,46 @@
+name: Solar cleanup (one-off)
+
+# מחיקה חד-פעמית של נתוני הגג הסולארי (שלום אישר 21.12): agentReports/solar, agentReports/solarAuth והסוד SHELLY_KEY ב-worker.
+# הפעלה ידנית עם המילה delete-solar. אחרי שרץ בהצלחה — מוחקים את הקובץ הזה.
+on:
+  workflow_dispatch:
+    inputs:
+      confirm:
+        description: "להקליד delete-solar"
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  cleanup:
+    if: inputs.confirm == 'delete-solar'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - name: Install dependencies
+        working-directory: agents
+        run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Delete solar documents
+        working-directory: agents
+        env:
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+        run: |
+          node --input-type=module -e '
+          import { firestore } from "./lib/firebase.mjs";
+          const db = firestore();
+          for (const p of ["agentReports/solar", "agentReports/solarAuth"]) {
+            await db.doc(p).delete();
+            console.log(p, (await db.doc(p).get()).exists ? "STILL THERE" : "deleted");
+          }'
+      - name: Delete SHELLY_KEY secret
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID || 'b584bf6b6f69d01daa7e58dac7e1acee' }}
+        run: |
+          curl -s -X DELETE -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
+            "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/workers/scripts/shula-whatsapp/secrets/SHELLY_KEY" | jq -c '{success, errors}'
