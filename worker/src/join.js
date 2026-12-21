@@ -166,7 +166,10 @@ export async function joinRoute(req, env, store, { now = Date.now(), wa = waConf
   }
   if (req.method !== "POST" || url.pathname !== "/join") return json({ ok: false, error: "bad" }, 405);
   if (!(req.headers.get("content-type") || "").startsWith("application/json")) return json({ ok: false, error: "bad" }, 415);
-  if (Number(req.headers.get("content-length") || 0) > 4000) return json({ ok: false, error: "bad" }, 413);
+  // בלי Content-Length (גוף ב-chunks) לא קוראים את הגוף בכלל — אחרת הוא נטען כולו לזיכרון לפני הבדיקה
+  const len = req.headers.get("content-length");
+  if (!len) return json({ ok: false, error: "bad" }, 411);
+  if (Number(len) > 4000) return json({ ok: false, error: "bad" }, 413);
   const raw = await req.text();
   if (raw.length > 4000) return json({ ok: false, error: "bad" }, 413);
   let body;

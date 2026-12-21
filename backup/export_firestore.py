@@ -38,8 +38,9 @@ MAX_DROP = 0.20
 MIN_DOCS_FOR_DROP_CHECK = 50
 
 # לא מגבים: agentReports תפעולי ושמורים בו טוקנים (גוגל, דף הפייסבוק);
-# invites — מזהה המסמך הוא קישור הזמנה חי; adminTasks — בקשות סיסמה זמניות.
-EXCLUDED = {"agentReports", "invites", "adminTasks"}
+# invites — מזהה המסמך הוא קישור הזמנה חי; adminTasks — בקשות סיסמה זמניות;
+# pushTokens — מזהה המסמך הוא טוקן התראות חי, והמכשירים נרשמים מחדש לבד.
+EXCLUDED = {"agentReports", "invites", "adminTasks", "pushTokens"}
 
 # שדות שהערך שלהם לא נכנס לגיבוי (בכל עומק). כולל fcmToken — האפליקציה יוצרת אותו מחדש,
 # ו-inviteToken ב-users/links — הפניה בלבד; ההזמנה עצמה נשמרת באוסף invites לפי המזהה.

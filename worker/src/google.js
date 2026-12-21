@@ -22,9 +22,9 @@ export async function sign(env, label) {
 // ככה קישור ישן בוואטסאפ או בהיסטוריה לא שווה כלום.
 const KEY_TTL = 30 * 60 * 1000;
 export async function issueKey(store, label) {
-  const bot = (await store.get("agentReports/bot")) || {};
   const key = [...crypto.getRandomValues(new Uint8Array(16))].map((b) => b.toString(16).padStart(2, "0")).join("");
-  await store.merge("agentReports/bot", { keys: { ...(bot.keys || {}), [label]: { key, exp: Date.now() + KEY_TTL } } });
+  // קריאה-שינוי-כתיבה אטומית, כדי שהנפקה וביטול במקביל לא ידרסו זה את זה
+  await store.update("agentReports/bot", (cur) => ({ keys: { ...(cur?.keys || {}), [label]: { key, exp: Date.now() + KEY_TTL } } }));
   return key;
 }
 export async function checkKey(store, label, k) {
@@ -32,8 +32,7 @@ export async function checkKey(store, label, k) {
   return !!k && !!e && e.key === k && e.exp > Date.now();
 }
 export async function dropKey(store, label) {
-  const bot = (await store.get("agentReports/bot")) || {};
-  await store.merge("agentReports/bot", { keys: { ...(bot.keys || {}), [label]: null } });
+  await store.update("agentReports/bot", (cur) => ({ keys: { ...(cur?.keys || {}), [label]: null } }));
 }
 // מפתח שנוצל: במקום למחוק מיד, משאירים אותו עוד דקה. לחיצה כפולה על "כניסה" שולחת שתי בקשות,
 // והשנייה הייתה מקבלת "הקישור כבר לא פעיל" ומסתירה את הכניסה שהצליחה (15.12). אחרי דקה הוא פג כרגיל.

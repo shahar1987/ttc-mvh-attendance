@@ -121,7 +121,6 @@ jobs:
         if: contains(steps.pick.outputs.run, ',bugcheck,')
         working-directory: agents
         run: |
-          npm install --no-save playwright@1.47.0 --no-audit --no-fund
           npx playwright install --with-deps chromium
 
       - name: 🐞 Bug check

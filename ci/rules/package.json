@@ -1,0 +1,8 @@
+{
+  "name": "ci-rules",
+  "private": true,
+  "description": "Pinned CI dependencies; install with npm ci --ignore-scripts",
+  "dependencies": {
+    "google-auth-library": "9.15.1"
+  }
+}

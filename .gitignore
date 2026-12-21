@@ -18,3 +18,5 @@ e2e/out/
 e2e/bundle.js
 e2e/tw-input.css
 e2e/tailwind.config.cjs
+/node_modules
+ci/*/node_modules/

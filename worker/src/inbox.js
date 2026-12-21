@@ -188,7 +188,7 @@ export async function inboxRoute(req, env, store, wa) {
     await recordCard(store, { text, buttons: card, wamid }).catch(() => {}); // הפנקס לא מפיל משלוח שכבר יצא
     return Response.json({ ok: true });
   }
-  const item = id && (await store.get(`agentReports/ask_${id}`));
+  const item = typeof id === "string" && /^[a-z0-9]{1,16}$/.test(id) && (await store.get(`agentReports/ask_${id}`));
   if (!item || item.inboxStatus !== "open" || !answer) return Response.json({ ok: false, error: "no such open request" }, { status: 404 });
   const at = new Date().toISOString();
   await store.merge(`agentReports/ask_${id}`, { inboxStatus: item.tap ? "waiting" : "done", answer, doneAt: at });

@@ -42,7 +42,7 @@ jobs:
           python-version: "3.12"
 
       # tzdata — לשעון ישראל (zoneinfo) גם אם חסר במערכת
-      - run: pip install google-cloud-firestore tzdata
+      - run: pip install --require-hashes -r backup/requirements.txt
 
       # בדיקה מוקדמת: עדיף להיכשל מיד עם הודעה ברורה
       # מאשר באמצע הריצה עם שגיאה מבלבלת.
@@ -75,7 +75,9 @@ jobs:
         run: |
           umask 077
           printf '%s\n' "$BACKUP_DEPLOY_KEY" > /tmp/deploy_key
-          export GIT_SSH_COMMAND="ssh -i /tmp/deploy_key -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new"
+          # מפתח השרת של github.com כפי שגיטהאב מפרסמת (SHA256:+DiY3wvvV6TuJJhbpZisF/zLDA0zPMSvHdkr4UvCOqU)
+          echo 'github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl' > /tmp/known_hosts
+          export GIT_SSH_COMMAND="ssh -i /tmp/deploy_key -o IdentitiesOnly=yes -o UserKnownHostsFile=/tmp/known_hosts -o StrictHostKeyChecking=yes"
           git clone --depth 1 git@github.com:shahar1987/ttc-mvh-backups.git repo
 
       # נכשל (והגיבוי הקודם לא נדרס) אם אוסף גדול ירד ביותר מ-20% מאתמול
@@ -92,7 +94,7 @@ jobs:
       - name: Push to the private backups repo
         run: |
           STAMP=$(TZ=Asia/Jerusalem date '+%Y-%m-%d %H:%M')
-          export GIT_SSH_COMMAND="ssh -i /tmp/deploy_key -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new"
+          export GIT_SSH_COMMAND="ssh -i /tmp/deploy_key -o IdentitiesOnly=yes -o UserKnownHostsFile=/tmp/known_hosts -o StrictHostKeyChecking=yes"
 
           # קבצים קבועים שנדרסים — ההיסטוריה נשמרת ב-git
           cp backup-out/*.json repo/

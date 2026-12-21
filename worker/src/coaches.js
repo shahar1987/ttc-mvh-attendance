@@ -36,12 +36,12 @@ export async function addCoachNote(store, coach, text, msgId, now = new Date()) 
   const body = String(text).slice(0, 1500);
   await store.update(`agentReports/coachNotes-${israelToday(now)}`, (cur) => {
     isNew = !(cur.notes || []).some((n) => n.msgId === msgId);
-    return isNew ? { notes: [...(cur.notes || []), { at: now.toISOString(), msgId, coachId: coach.id, coach: coach.name, groups: coach.groups.map((g) => g.name), text: body }] } : null;
+    return isNew ? { notes: [...(cur.notes || []), { at: now.toISOString(), msgId, coachId: coach.id, coach: coach.name, groups: coach.groups.map((g) => g.name), text: body }].slice(-200) } : null;
   });
   if (!isNew) return;
   const head = `📝 ${coach.name}${coach.groups.length ? ` (${coach.groups.map((g) => g.name).join(", ")})` : ""} כתב/ה:`;
   const item = { id: `note-${msgId || now.getTime()}`, from: "coach-note", key: "coach-note", at: now.toISOString(), text: `${head}\n${body}`, template: "agent_alert", templateParam: `${head} ${body}`.slice(0, 900) };
-  await store.update("agentReports/bot", (cur) => ({ outboxQueue: [...(Array.isArray(cur.outboxQueue) ? cur.outboxQueue : []), item] }));
+  await store.update("agentReports/bot", (cur) => ({ outboxQueue: [...(Array.isArray(cur.outboxQueue) ? cur.outboxQueue : []), item].slice(-100) }));
 }
 
 // מדריך שלא הופעל ועונה להודעה של שולה (למשל לסיכום האימון) — שומרים כסיכום אימון ומודים לו

@@ -12,8 +12,10 @@ jobs:
       - name: Auth with the Firebase service account
         env: { SA: "${{ secrets.FIREBASE_SERVICE_ACCOUNT }}" }
         run: |
-          echo "$SA" > /tmp/sa.json
+          umask 077
+          printf '%s' "$SA" > /tmp/sa.json
           gcloud auth activate-service-account --key-file=/tmp/sa.json
+          rm -f /tmp/sa.json
           gcloud config set project ttcmh-2a752
       - name: Enable the API Keys API (free, needed to read/edit key restrictions)
         run: gcloud services enable apikeys.googleapis.com 2>&1 | sed 's/^/::notice::/' || true
@@ -26,6 +28,6 @@ jobs:
         if: inputs.apply == 'yes'
         run: |
           KEY=$(gcloud services api-keys list --format="value(name)" --filter="keyString:AIzaSyDhPiyIrP1zOu5bNSpsQDyXFgZBP6rV7vo" 2>/dev/null || true)
-          [ -n "$KEY" ] || KEY=$(gcloud services api-keys list --format="value(name)" | head -1)
+          [ -n "$KEY" ] || { echo "::error::המפתח של האפליקציה לא נמצא — לא נוגעים במפתח אחר"; exit 1; }
           gcloud services api-keys update "$KEY" --allowed-referrers="https://shahar1987.github.io/*,http://localhost:*/*,http://127.0.0.1:*/*" --api-target=service=firestore.googleapis.com --api-target=service=identitytoolkit.googleapis.com --api-target=service=securetoken.googleapis.com --api-target=service=fcm.googleapis.com --api-target=service=fcmregistrations.googleapis.com
           gcloud services api-keys describe "$KEY" 2>&1 | sed 's/^/::notice::/'

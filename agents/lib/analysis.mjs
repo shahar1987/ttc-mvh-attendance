@@ -345,7 +345,8 @@ export function fullReportText(r, max = 15) {
 // 📝 סיכומי האימון שהמדריכים כתבו לשולה — נוסף לדוח הבוקר. אין סיכומים — כלום.
 export function coachNotesText(notes, max = 1200) {
   if (!notes.length) return "";
-  const lines = notes.map((n) => `• ${n.coach}${n.groups?.length ? ` (${n.groups.join(", ")})` : ""}: ${n.text}`);
+  // שורה בהערה שמתחילה ב-"1. " הייתה הופכת לכפתור בוואטסאפ (sendText) — מזיחים אותה כדי שתישאר טקסט
+  const lines = notes.map((n) => `• ${n.coach}${n.groups?.length ? ` (${n.groups.join(", ")})` : ""}: ${String(n.text).replace(/(^|\n)(\d+\. )/g, "$1  $2")}`);
   const body = lines.join("\n");
   return `\n\n📝 מה המדריכים כתבו אתמול:\n${body.length > max ? body.slice(0, max) + "…" : body}`;
 }

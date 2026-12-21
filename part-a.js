@@ -1193,7 +1193,7 @@ function eachDateInRange(startStr, endStr) {
 }
 function csvEscape(value) {
   let s = value === null || value === void 0 ? "" : String(value);
-  if (/^[=+\-@\t\r]/.test(s)) s = "'" + s;
+  if (/^[=+\-@\t\r]/.test(s.trimStart())) s = "'" + s; // גם אחרי רווחים מובילים — אקסל מדלג עליהם
   return /[",\r\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
 }
 function downloadCsv(filename, headers, rows) {
@@ -3461,10 +3461,11 @@ function PostTrainingScreen({ groups, players, attendance, onWhatsapp, onOpenGro
 var et = {
   "auth/invalid-email":
     "כתובת אימייל לא תקינה",
+  // אותו נוסח לשניהם — לא מגלים אם הכתובת רשומה
   "auth/user-not-found":
-    "לא נמצא משתמש עם פרטים אלו",
+    "אימייל או סיסמה שגויים",
   "auth/wrong-password":
-    "סיסמה שגויה",
+    "אימייל או סיסמה שגויים",
   "auth/invalid-credential":
     "אימייל או סיסמה שגויים",
   "auth/too-many-requests":
@@ -3513,7 +3514,10 @@ function tt() {
         (await PRE(D, t.trim()),
           setOk("נשלח מייל לאיפוס הסיסמה אל " + t.trim()));
       } catch (x) {
-        c(et[x.code] || "שליחת מייל האיפוס נכשלה, נסה שוב");
+        // כתובת לא רשומה מקבלת אותה תשובה כמו רשומה — לא מגלים מי במערכת
+        x.code === "auth/user-not-found"
+          ? setOk("נשלח מייל לאיפוס הסיסמה אל " + t.trim())
+          : c(et[x.code] || "שליחת מייל האיפוס נכשלה, נסה שוב");
       } finally {
         m(!1);
       }

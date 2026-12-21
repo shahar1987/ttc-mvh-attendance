@@ -343,7 +343,7 @@ async function run() {
     const res = await deliver({ ...p, noPhoneTold: sent.has(`nophone:${today}`), requested, held: bot.data()?.autosendHeld }, {
       send: wa.send, log: wa.append, tell,
       hold: () => botRef.set({ autosendHeld: today }, { merge: true }),
-      mark: async (keys) => { const now = new Date().toISOString(); for (const m of parseMarks(keys.join(","))) await mark(db, m, now); },
+      mark: async (keys) => { const now = new Date().toISOString(); for (const m of parseMarks(keys.filter((k) => KEY.test(k)).join(","))) await mark(db, m, now); }, // מפתח פגום אחד לא עוצר את סימון השאר
     });
     console.log(`::notice title=autosend::${res.sent} נשלחו${res.held ? ", מחכה לשלום" : ""}`); // רק מספרים: הריפו ציבורי
     await finish(res.ok, res.note);

@@ -85,7 +85,7 @@ jobs:
           node-version: 22
 
       - if: steps.changed.outputs.yes == '1'
-        run: npm install --no-audit --no-fund --no-save --ignore-scripts google-auth-library@9
+        run: npm ci --prefix ci/rules --ignore-scripts --no-audit --no-fund && ln -sfn ci/rules/node_modules node_modules
 
       - if: steps.changed.outputs.yes == '1'
         env:
@@ -105,7 +105,7 @@ jobs:
         with:
           node-version: 22
 
-      - run: npm install --no-audit --no-fund --no-save --ignore-scripts google-auth-library@9
+      - run: npm ci --prefix ci/rules --ignore-scripts --no-audit --no-fund && ln -sfn ci/rules/node_modules node_modules
 
       - env:
           FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}

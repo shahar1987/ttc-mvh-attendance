@@ -1,3 +1,13 @@
+## [שוחרר 21.12] 2026-12-21 — תיקונים מבדיקת האבטחה (security-audit של Cloudflare, 67 ממצאים; שלום: "תתקן הכל")
+סוג: 🔒 אבטחה. בלי שינוי בחוזה הנוכחות, בלי שינוי בחוקי Firestore.
+- התקנות נעולות ב-CI: ci/build, ci/admin, ci/sync, ci/rules (package-lock + npm ci --ignore-scripts); playwright ב-agents/package-lock; pip עם --require-hashes (backup/requirements.txt, ci/voice/requirements.txt).
+- פרטיות: privacy-guard מדפיס רק קובץ:שורה; הגיבוי לא שומר pushTokens; סריקת המפקח כוללת .claude/ ומדווחת כשהיא נכשלת.
+- worker: אימות webhook בזמן קבוע, כתיבת badSignature פעם ב-10 דקות, פרוקסי מדיה רק לתמונות/וידאו עם nosniff ו-CSP, Content-Length חובה ב-/join, מכסה להערות מאמנים ולתור, מזהה קישור קצר מלא, מזהה בקשה מאומת ב-inbox, מפתחות חיבור אטומיים, מאמן שהורד מתפקיד (role מפורש) לא מקבל הודעות אוטומטיות, preview_urls=false.
+- אפליקציה: אותה הודעה לאימייל לא קיים ולסיסמה שגויה, איפוס סיסמה לא מגלה מי רשום, הגנת נוסחאות ב-CSV גם אחרי רווח.
+- נעיצות: ponytail ל-commit, graphify לגרסה מדויקת, מפתח השרת של github.com בגיבוי, shula-replay רק ל-PR מהריפו עצמו.
+- לא תוקן (החלטה/השפעה על משתמשים): סיסמה זמנית ב-adminTasks, מפתחות ה-hash ב-wrangler.toml (דורש החלפת מפתחות ברוטינות), fallback של SolarEdge, שערי השמות בבוט, קבצי סקילים של צד שלישי.
+- בודק: worker ירוק, agents ירוק, build מקומי 1MB, privacy-guard תקין.
+
 ## [מחכה ל"כן"] 2026-12-15 — לחיצה כפולה על "כניסה" בדשבורד לא שורפת את הכניסה (הקישור הראשון הראה "כבר לא פעיל")
 סוג: 🐞 באג קטן (worker/src/google.js, worker/src/dashboard.js; בלי נתונים, בלי חוקים).
 - מהיומן של Cloudflare: GET לדף הכניסה (200), ואז שתי בקשות POST בהפרש חצי שנייה. הראשונה ניצלה את המפתח, השנייה קיבלה 403 והדפדפן הציג אותה.

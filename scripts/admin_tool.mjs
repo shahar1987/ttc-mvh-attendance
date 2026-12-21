@@ -188,6 +188,9 @@ async function restoreProfile(auth, db, task) {
   // סיסמה או דורסים פרטים. שחזור מיועד רק למי שנמחק מהרשימה. זה מכסה גם מנהל.
   if ((await profileRef.get()).exists)
     return ["failed", "המשתמש הזה עדיין ברשימה ולא נמחק, ולכן לא שונה דבר. אם שכח סיסמה — \"שכחתי סיסמה\" במסך הכניסה."];
+  // חשבון של לוח המועדון (הורה/שחקן שנכנס עם גוגל) הוא לא איש צוות שנמחק — לא הופכים אותו לצוות
+  if ((await db.collection("boardMembers").doc(user.uid).get()).exists)
+    return ["failed", "הכתובת הזו שייכת לחשבון של לוח המועדון, לא לאיש צוות שנמחק. לא שונה דבר."];
 
   if (password) await auth.updateUser(user.uid, { password });
   await profileRef.create({ name, role, phone: String(task.phone || ""), email });

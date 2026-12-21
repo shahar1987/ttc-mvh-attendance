@@ -27,8 +27,13 @@ export async function metaRoute(req, env, store) {
     const auth = { Authorization: `Bearer ${waConfig(env).token}` };
     const meta = await (await fetch(`${GRAPH}/${id}`, { headers: auth })).json();
     if (!meta.url) return new Response("not found", { status: 404 });
+    const type = (meta.mime_type || "").split(";")[0].trim().toLowerCase();
+    if (!/^(image|video)\/[a-z0-9.+-]+$/.test(type) || type === "image/svg+xml") return new Response("unsupported media", { status: 415 });
     const res = await fetch(meta.url, { headers: auth });
-    return new Response(res.body, { status: res.status, headers: { "content-type": (meta.mime_type || "").split(";")[0] } });
+    return new Response(res.body, {
+      status: res.status,
+      headers: { "content-type": type, "x-content-type-options": "nosniff", "content-security-policy": "default-src 'none'; sandbox" },
+    });
   }
   if (url.pathname === "/meta/check") return metaCheck(env, store, url);
   if (url.pathname === "/meta/permanent") return permanentRoute(req, store, url);

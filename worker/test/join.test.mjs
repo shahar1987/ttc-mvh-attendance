@@ -35,7 +35,7 @@ assert.equal(validate({ ...good, website: "spam" }, docs["joinConfig/main"]).err
 assert.equal(validate({ ...good, ms: 500 }, docs["joinConfig/main"]).error, "bot");
 
 const post = (body, ip = "1.1.1.1") =>
-  new Request("https://w/join", { method: "POST", headers: { "content-type": "application/json", "CF-Connecting-IP": ip }, body: JSON.stringify(body) });
+  new Request("https://w/join", { method: "POST", headers: { "content-type": "application/json", "content-length": String(Buffer.byteLength(JSON.stringify(body))), "CF-Connecting-IP": ip }, body: JSON.stringify(body) });
 
 // דף הטופס: קוד שגוי או טופס כבוי = "סגור", בלי לחשוף כלום
 const closedPage = await (await joinRoute(new Request("https://w/join?k=wrong"), { OWNER_PHONE: "972501234567" }, store, opts())).text();
@@ -77,6 +77,7 @@ assert.equal(r.status, 413);
 
 // גוף ענק נחסם לפי content-length עוד לפני הקריאה
 r = await joinRoute(new Request("https://w/join", { method: "POST", headers: { "content-type": "application/json", "content-length": "9999999" }, body: "{}" }), {}, store, opts());
+assert.equal((await joinRoute(new Request("https://w/join", { method: "POST", headers: { "content-type": "application/json" }, body: "{}" }), {}, store, opts())).status, 411, "גוף בלי content-length נדחה");
 assert.equal(r.status, 413);
 // IPv6: כל ה-/64 של אותו בית הוא כתובת אחת
 assert.equal(ipOf("2001:db8:1:2:aaaa::1"), ipOf("2001:db8:1:2:bbbb::9"));

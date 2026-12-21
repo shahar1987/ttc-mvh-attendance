@@ -12,7 +12,7 @@ MATCHES=$(git ls-files -z \
   | grep -vE ':(\+?972|0)5[0-9]-?(1234567|7654321|1111111|1112222|0{5}[0-9]{2})$' || true)
 if [ -n "$MATCHES" ]; then
   echo "ERROR: phone-number-like values found in source files:"
-  echo "$MATCHES"
+  echo "$MATCHES" | cut -d: -f1,2   # רק קובץ:שורה — הלוג של CI ציבורי
   echo "Personal data must live only in Firestore or in env/secrets, never in the source code."
   exit 1
 fi

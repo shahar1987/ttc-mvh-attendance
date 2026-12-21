@@ -32,7 +32,7 @@ jobs:
           node-version: 22
 
       - name: Install dependencies
-        run: npm install react@18.3.1 react-dom@18.3.1 lucide-react@0.383.0 firebase@10.12.2 esbuild@0.21.5 sharp@0.33.4 firebase-admin@12.7.0 --no-audit --no-fund
+        run: npm ci --prefix ci/build --ignore-scripts --no-audit --no-fund && ln -sfn ci/build/node_modules node_modules  # גרסאות נעולות ב-ci/build/package-lock.json, בלי סקריפטי התקנה
 
       # כמו שומר הטלפונים, לשמות מלאים של שחקנים: השמות נשלפים מ-Firestore בזמן הבנייה, הלוג מראה רק קובץ:שורה
       - name: Privacy guard - no real player names in the source
@@ -57,7 +57,6 @@ jobs:
 
       - name: Build Tailwind CSS locally (self-hosted, works offline)
         run: |
-          npm install tailwindcss@3.4.10 --no-audit --no-fund
           printf '@tailwind base;\n@tailwind components;\n@tailwind utilities;\n' > tw-input.css
           npx tailwindcss -c tailwind.config.js -i tw-input.css -o site/tailwind.css --minify
           SIZE=$(stat -c%s site/tailwind.css)
@@ -133,7 +132,6 @@ jobs:
 
       - name: Smoke test in a real browser
         run: |
-          npm install playwright@1.47.0 http-server@14.1.1 --no-audit --no-fund
           npx playwright install --with-deps chromium
           cat > smoke.mjs <<'SMOKE'
           import { chromium } from 'playwright';

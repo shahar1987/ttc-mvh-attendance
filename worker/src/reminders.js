@@ -21,7 +21,7 @@ export async function shortLinks(env, store, text) {
   const urls = env.PUBLIC_URL ? [...new Set(String(text).match(/https:\/\/wa\.me\/\S+/g) || [])] : [];
   if (!urls.length) return text;
   const at = new Date().toISOString(), week = new Date(Date.now() - 7 * 864e5).toISOString();
-  const map = Object.fromEntries(urls.map((u) => [u, crypto.randomUUID().replace(/-/g, "").slice(0, 10)]));
+  const map = Object.fromEntries(urls.map((u) => [u, crypto.randomUUID().replace(/-/g, "")]));
   await store.update("agentReports/links", (cur) => ({
     links: {
       ...Object.fromEntries(Object.entries(cur.links || {}).filter(([, v]) => v?.at > week)),
@@ -52,6 +52,9 @@ export async function toCoach(store, wa, c, text, bot) {
 }
 
 const quietIds = async (store) => ((await store.get("agentReports/coaches")) || {}).quiet || [];
+// מי שהורד מתפקיד מאמן (למשל לצופה) ונשאר משויך לקבוצה לא מקבל הודעות אוטומטיות. בלי role בכלל — כמו קודם
+const demoted = (u) => !!u?.role && !["admin", "coach"].includes(String(u.role).trim().toLowerCase());
+const withStale = (quiet, users) => [...quiet, ...users.filter(demoted).map((u) => u.id)];
 
 export async function remindCoaches(env, store, wa, now = new Date()) {
   const today = israelToday(now);
@@ -63,7 +66,8 @@ export async function remindCoaches(env, store, wa, now = new Date()) {
   );
   if (!groups.length) return "nothing due";
 
-  const [players, users, recs, quiet] = await Promise.all([store.list("players"), store.list("users"), store.where("attendance", "date", today), quietIds(store)]);
+  const [players, users, recs, quiet0] = await Promise.all([store.list("players"), store.list("users"), store.where("attendance", "date", today), quietIds(store)]);
+  const quiet = withStale(quiet0, users);
   const marked = new Set(recs.map((a) => a.groupId));
   const lines = [];
   const targets = [];
@@ -139,7 +143,8 @@ export async function coachSummaries(env, store, wa, now = new Date()) {
   const recs = await store.where("attendance", "date", today);
   const due = groups.filter((g) => recs.some((a) => a.groupId === g.id));
   if (!due.length) return "not marked yet";
-  const [players, users, quiet] = await Promise.all([store.list("players"), store.list("users"), quietIds(store)]);
+  const [players, users, quiet0] = await Promise.all([store.list("players"), store.list("users"), quietIds(store)]);
+  const quiet = withStale(quiet0, users);
   const nameOf = (id) => (players.find((p) => p.id === id)?.name || "").trim() || "?";
   const ids = due.map((g) => g.id);
   // מסמנים לפני השליחה (כמו remindCoaches) — כישלון לא יגרום לסיכום כפול כל רבע שעה
@@ -321,7 +326,8 @@ export async function morningGreetings(env, store, wa, gemini, now = new Date())
   if (min < MORNING_MIN) return "too early";
   const claimed = await store.update("agentReports/bot", (cur) => (cur.morningGreetings === today ? null : { morningGreetings: today }));
   if (!claimed) return "done today";
-  const [groups, users, cancellations, quiet] = await Promise.all([store.list("groups"), store.list("users"), store.where("cancellations", "date", today), quietIds(store)]);
+  const [groups, users, cancellations, quiet0] = await Promise.all([store.list("groups"), store.list("users"), store.where("cancellations", "date", today), quietIds(store)]);
+  const quiet = withStale(quiet0, users);
   const todays = groups
     .filter((g) => !g.deleted && g.isActive !== false && Array.isArray(g.days) && g.days.includes(dow) && !cancellations.some((c) => c.groupId === g.id))
     .sort((a, b) => String(a.startTime || "").localeCompare(String(b.startTime || "")));
@@ -383,7 +389,7 @@ export async function parentMsgNag(env, store, wa, now = new Date()) {
   // שאילתת טווח תאריכים (95 יום אחורה) מכסה גם 84 יום של dropoutRisk וגם 56 יום של skipAbsenceMsg לפני היעדרות אחרונה,
   // במקום לקרוא את כל אוסף הנוכחות מהעונה כולה
   const from = addDays(today, -95);
-  const [players, groups, users, attendance, cancellations, quiet] = await Promise.all([
+  const [players, groups, users, attendance, cancellations, quiet0] = await Promise.all([
     store.list("players"),
     store.list("groups"),
     store.list("users"),
@@ -391,6 +397,7 @@ export async function parentMsgNag(env, store, wa, now = new Date()) {
     store.where("cancellations", "date", from, "GREATER_THAN_OR_EQUAL"),
     quietIds(store),
   ]);
+  const quiet = withStale(quiet0, users);
   const { pending, atRisk } = analyze(withoutSilentGroups({ players, groups, attendance, cancellations, today }));
   // ⚠️ סכנת נשירה גבוהה (22.10, שולה: "שיוריד למאמנים התראות על נשירה, בשפה ברורה"): כל שחקן לכל היותר פעם בשבוע
   const riskSent = ((await store.get("agentReports/coaches")) || {}).riskSent || {};

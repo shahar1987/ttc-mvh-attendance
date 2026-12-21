@@ -162,7 +162,7 @@ const app = {
 
     // אימות ה-webhook מול Meta (פעם אחת, בהגדרה)
     if (req.method === "GET") {
-      const ok = url.searchParams.get("hub.mode") === "subscribe" && url.searchParams.get("hub.verify_token") === env.WEBHOOK_VERIFY_TOKEN;
+      const ok = url.searchParams.get("hub.mode") === "subscribe" && !!env.WEBHOOK_VERIFY_TOKEN && sameText(url.searchParams.get("hub.verify_token") || "", env.WEBHOOK_VERIFY_TOKEN);
       return ok ? new Response(url.searchParams.get("hub.challenge")) : new Response("forbidden", { status: 403 });
     }
     if (req.method !== "POST") return new Response("method not allowed", { status: 405 });
@@ -170,7 +170,8 @@ const app = {
     const raw = await req.text();
     if (!(await validSignature(raw, req.headers.get("x-hub-signature-256"), env.META_APP_SECRET))) {
       // נרשם כדי שבדיקת החיבור (ensureWebhook) תתריע: הודעות מגיעות אבל נדחות — כנראה ה-App Secret ב-Meta הוחלף
-      if (req.headers.get("x-hub-signature-256")) ctx.waitUntil(db(env).merge("agentReports/bot", { badSignatureAt: new Date().toISOString() }).catch(() => {}));
+      // לכל היותר כתיבה אחת ל-10 דקות לכל isolate — בקשות מזויפות לא מציפות את המסמך החם
+      if (req.headers.get("x-hub-signature-256") && Date.now() - lastBadSig > 600e3 && (lastBadSig = Date.now())) ctx.waitUntil(db(env).merge("agentReports/bot", { badSignatureAt: new Date().toISOString() }).catch(() => {}));
       return new Response("bad signature", { status: 401 });
     }
 
@@ -225,6 +226,15 @@ async function route(m, env) {
     if (coach) await sendText(wa, m.from, "משהו השתבש אצלי, נסה שוב עוד דקה.").catch(() => {});
     await store.merge("agentReports/bot", { lastCoachError: { at: new Date().toISOString(), message: String(e.message || e).slice(0, 300) } }).catch(() => {});
   }
+}
+
+let lastBadSig = 0;
+// השוואה בזמן קבוע, כמו בבדיקת החתימה
+function sameText(a, b) {
+  if (a.length !== b.length) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return diff === 0;
 }
 
 async function validSignature(raw, header, secret) {

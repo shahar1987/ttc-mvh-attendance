@@ -560,7 +560,7 @@ for (const p of ["groups/g7", "players/p7", "groups/g8", "players/p8"]) docs.del
   const { shortLinks } = await import("../src/reminders.js");
   const long = "https://wa.me/972501234567?text=%D7%94%D7%99%D7%99";
   const short = await shortLinks({ PUBLIC_URL: "https://x" }, db(env), `• נוער — יוסי: ${long}`);
-  assert.match(short, /^• נוער — יוסי: https:\/\/x\/w\/[0-9a-f]{10}$/);
+  assert.match(short, /^• נוער — יוסי: https:\/\/x\/w\/[0-9a-f]{32}$/);
   const r = await worker.fetch(new Request(short.split(": ")[1]), env, {});
   assert.equal(r.status, 302);
   assert.equal(r.headers.get("location"), long);

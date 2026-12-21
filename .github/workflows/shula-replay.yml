@@ -12,6 +12,8 @@ permissions:
 
 jobs:
   replay:
+    # רק PR מתוך הריפו עצמו (לא fork) מקבל את מפתח ה-API
+    if: github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -21,7 +23,7 @@ jobs:
           node-version: 22
       - name: Install
         working-directory: worker
-        run: npm ci --no-audit --no-fund
+        run: npm ci --ignore-scripts --no-audit --no-fund
       - name: Replay
         working-directory: worker
         env:
