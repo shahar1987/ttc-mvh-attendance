@@ -3732,7 +3732,7 @@ function st({
       items: pastMissing,
       users: t,
       showCoach: !0,
-      actionLabel: "פתיחה",
+      actionLabel: "מילוי",
       onAction: RO
         ? null
         : (o2) =>
@@ -3752,7 +3752,7 @@ function st({
         {
           onClick: i,
           className:
-            "bg-[#5E9E8C] rounded-full py-3.5 flex items-center justify-center gap-2 text-white font-semibold active:scale-[0.98] transition-transform",
+            "bg-[#447D6D] rounded-full py-3.5 flex items-center justify-center gap-2 text-white font-semibold active:scale-[0.98] transition-transform",
         },
         e.createElement(K, { className: "w-4 h-4" }),
         " הוספת שחקן",
@@ -3762,7 +3762,7 @@ function st({
         {
           onClick: y,
           className:
-            "bg-[#3B82D6] rounded-full py-3.5 flex items-center justify-center gap-2 text-white font-semibold active:scale-[0.98] transition-transform",
+            "bg-[#2F6DB5] rounded-full py-3.5 flex items-center justify-center gap-2 text-white font-semibold active:scale-[0.98] transition-transform",
         },
         e.createElement(J, { className: "w-4 h-4" }),
         " תזכורת למאמנים",
@@ -4357,9 +4357,9 @@ function MissingDaysCard({ items: t, users: US, showCoach: SC, onAction: OA, act
               {
                 onClick: () => OA(o),
                 className:
-                  "shrink-0 bg-orange-500 text-white text-xs font-semibold rounded-lg px-3 py-2 min-h-[38px] active:scale-95 transition-transform",
+                  "shrink-0 min-h-[44px] px-5 rounded-full bg-[#2F6DB5] text-white text-sm font-bold active:scale-95 transition-transform",
               },
-              AL || "פתיחה",
+              AL || "מילוי",
             ),
         );
       }),
