@@ -19,7 +19,7 @@ const day = (iso) => new Date(iso).toLocaleDateString("he-IL", { timeZone: TZ, d
 const title = (t) => esc((t || "(בלי טקסט)").split("\n")[0].slice(0, 60));
 const avg = (xs) => (xs.length ? Math.round(xs.reduce((s, x) => s + x, 0) / xs.length) : null);
 
-// כניסה כמו בדשבורד הגג (14.11.2026): קישור חד-פעמי מהוואטסאפ (30 דקות) ← עוגייה בדפדפן ל-14 יום.
+// כניסה (14.11.2026): קישור חד-פעמי מהוואטסאפ (30 דקות) ← עוגייה בדפדפן ל-14 יום.
 // הקישור הישן ?t= היה קבוע: מי שקיבל אותו פעם (העברה בטעות) נכנס לתמיד.
 export const dashboardUrl = (origin) => `${origin}/dashboard`;
 export const dashboardLoginUrl = async (store, origin) => `${origin}/dashboard/login?k=${await issueKey(store, "ads-login")}`;

@@ -23,7 +23,6 @@ import { campaignRoute, dailyDashboard, dashboardRoute, dashboardLoginUrl, feedR
 import { joinRoute } from "./join.js";
 import { cards, staleTap, closeTap, approveAllCard, ledgerTap, openCards, openNote, photoTarget, PLAN_KEY } from "./open.js";
 import { coachFor, handleCoach, saveNoteFromCoach, COACH_ADMIN_TOOL_DEFS, makeCoachAdminTools } from "./coaches.js";
-import { SOLAR_TOOL_DEFS, makeSolarTools, solarRoute, solarRun, solarUrl, solarWatch } from "./solar.js";
 
 // הזול קודם בכל השיחות (החלטת הבעלים 19.10, חיסכון בחיוב של גוגל); הרגילים רק כגיבוי כשהזול לא זמין
 const MODELS = ["gemini-flash-lite-latest", "gemini-flash-latest", "gemini-3.8-flash"];
@@ -127,7 +126,6 @@ const app = {
     ORIGIN = url.origin;
     if (url.pathname.startsWith("/google/")) return oauthRoute(req, env, db(env));
     if (url.pathname.startsWith("/meta/")) return metaRoute(req, env, db(env));
-    if (url.pathname.startsWith("/solar/")) return solarRoute(req, env, db(env), teller(env));
     if (url.pathname === "/claude/start") return claudeRoute(req, env, db(env));
     // 🔗 קישור קצר לתזכורת וואטסאפ (shortLinks) — מפנה ל-wa.me המלא
     if (url.pathname.startsWith("/w/")) {
@@ -405,8 +403,8 @@ async function handle(m, env) {
       return;
     }
     // "דשבורד" — קישור כניסה חד-פעמי לדשבורד הפרסום (worker/src/dashboard.js), בלי Gemini.
-    // גם "הדשבורד לא עובד לי" / "נתונים מהדשבורד": בלי זה Gemini נתן קישור בלי כניסה (18-19.11). דשבורד הגג נשאר לשלו
-    if (/דשבורד/.test(text) && !/גג|סולאר|solar/i.test(text) && text.length < 80) {
+    // גם "הדשבורד לא עובד לי" / "נתונים מהדשבורד": בלי זה Gemini נתן קישור בלי כניסה (18-19.11).
+    if (/דשבורד/.test(text) && text.length < 80) {
       await reply(`📊 דשבורד הפרסום, קישור לכניסה אחת (תקף 30 דקות). אחרי הכניסה הדפדפן זוכר אותך 14 יום:\n${await dashboardLoginUrl(store, ORIGIN || bot.workerUrl)}`);
       return;
     }
@@ -472,7 +470,7 @@ export function unanswered(bot, now = Date.now()) {
 
 // הכלים בפורמט של Gemini (OpenAPI subset — בלי additionalProperties)
 const toDecl = ({ name, description, input_schema: { additionalProperties, ...parameters } }) => ({ name, description, parameters });
-const FUNCTION_DECLS = [...TOOL_DEFS, ...META_TOOL_DEFS, ...MESSAGE_TOOL_DEFS, ...INBOX_TOOL_DEFS, ...COACH_ADMIN_TOOL_DEFS, ...SOLAR_TOOL_DEFS].map(toDecl);
+const FUNCTION_DECLS = [...TOOL_DEFS, ...META_TOOL_DEFS, ...MESSAGE_TOOL_DEFS, ...INBOX_TOOL_DEFS, ...COACH_ADMIN_TOOL_DEFS].map(toDecl);
 const WITH_MEMORY = [...FUNCTION_DECLS, ...MEMORY_TOOL_DEFS.map(toDecl)];
 // 🏢 מהאפליקציה "החברה של שולה" לא כותבים למערכת הנוכחות (החלטת הבעלים 15.11: "באפליקציה של הנוכחות אתה לא נוגע, אפשר להסתנכרן איתה").
 // שם נשארים רק כלי קריאה מהנוכחות, ושאר הכלים (הודעות למאמנים, קלוד, תזכורות, זיכרון)
@@ -546,7 +544,7 @@ async function think(env, store, wa, bot, text, media, stillTyping, turn, trace 
   // הייתה נחשבת כאילו הבעלים כתב אותה, ועוקפת את שער ה"כן" לפני שליחה למאמנים.
   const OWNER_MARK = "ההודעה החדשה של הבעלים:\n";
   const ownerRecent = [...(bot.history || []).filter((h) => h.role === "user" && h.owner).map((h) => String(h.owner)).slice(-3), gate].join("\n");
-  const allTools = { ...makeTools({ env, store, wa, lastOwnerText: gate, turn }), ...makeMetaTools({ env, store, lastOwnerText: gate, origin: ORIGIN, turn }), ...makeMessageTools({ store, wa, lastOwnerText: gate, turn, ownerRecent }), ...makeInboxTools({ env, store, origin: ORIGIN, lastOwnerText: gate, ownerRecent, turn, channel, lastReply: (bot.history || []).filter((h) => h.role === "assistant").at(-1)?.text }), ...makeCoachAdminTools({ store, lastOwnerText: gate, turn }), ...makeSolarTools({ store, origin: ORIGIN, lastOwnerText: gate, turn }), ...makeMemoryTools({ env, lastOwnerText: gate }) };
+  const allTools = { ...makeTools({ env, store, wa, lastOwnerText: gate, turn }), ...makeMetaTools({ env, store, lastOwnerText: gate, origin: ORIGIN, turn }), ...makeMessageTools({ store, wa, lastOwnerText: gate, turn, ownerRecent }), ...makeInboxTools({ env, store, origin: ORIGIN, lastOwnerText: gate, ownerRecent, turn, channel, lastReply: (bot.history || []).filter((h) => h.role === "assistant").at(-1)?.text }), ...makeCoachAdminTools({ store, lastOwnerText: gate, turn }), ...makeMemoryTools({ env, lastOwnerText: gate }) };
   const tools = app ? Object.fromEntries(Object.entries(allTools).filter(([k]) => !APP_BLOCKED.has(k))) : allTools;
   const decls = (env.TOOLS ? WITH_MEMORY : FUNCTION_DECLS).filter((d) => !app || !APP_BLOCKED.has(d.name));
 
@@ -712,7 +710,6 @@ export async function flushVoice(store, wa, ids) {
 async function runCron(env, cron) {
   try {
     // הגג בריצה נפרדת: ריצת הרבע שעה כבר קרובה למגבלת 50 הבקשות
-    if (cron === "10 5-16 * * *") return await solarRun(db(env), teller(env), new Date(), await solarUrl(env, env.PUBLIC_URL));
     // 📥 אישורים מ-Claude Duet בריצה נפרדת (13.12): בתוך ריצת הרבע שעה הם חצו את מגבלת 50 הבקשות והפילו אותה
     if (cron === OWNER_INBOX_CRON) return await inboxRun(env);
     return await (cron === "0 17 * * *" ? daily(env) : everyQuarter(env));
@@ -756,7 +753,6 @@ async function tell(store, wa, key, text, templateParam) {
   if (String(how).startsWith("skipped")) throw new Error(`WhatsApp: ${how}`);
   return how;
 }
-const teller = (env) => (key, text, param) => tell(db(env), waConfig(env), key, text, param);
 const summary = (lines) => lines.join(" ").replace(/https?:\S+/g, "").replace(/\s+/g, " ").slice(0, 400);
 
 // 📬 הודעות מהסוכנים ב-GitHub Actions (אין להם סודות וואטסאפ): הם כותבים ל-agentReports/bot.outboxQueue
@@ -857,7 +853,6 @@ async function everyQuarter(env) {
     trialCheck(store, wa),
     absenceLinksNag(store, wa),
     deliverOutbox(env, store, wa),
-    solarWatch(store, teller(env)),
     dailyDashboard(env, store, ORIGIN || env.PUBLIC_URL, (text) => tell(store, wa, "dashboard", text, "הדשבורד התעדכן")),
     dispatchWorkflows(env, store),
     dispatchEvening(env, store),

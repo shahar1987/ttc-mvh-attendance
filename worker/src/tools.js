@@ -54,7 +54,7 @@ export async function confirmed(store, kind, payload, ownerText, turn) {
 }
 
 // ה-worker (לא המודל) מוסיף לתשובה מה "כן" יאשר עכשיו, כדי ש"כן" לשאלה אחרת של המודל לא יפעיל טיוטה שהבעלים לא ראה
-const WAIT_HE = { parents_now: "שליחה עכשיו לכל מי שממתין", claude: "העברה לקלוד", message: "שליחת הודעה", cancel: "ביטול הודעה מתוזמנת", absence: "הכנת קישורי היעדרות", skip: "סימון היעדרויות כמטופלות", trial: "עדכון ניסיון", registration: "אישור רישום", attendance: "שמירת נוכחות", post: "פרסום פוסט", rule: "שמירת כלל", coach_access: "הרשאת מדריך", solar_rate: "עדכון נתוני הגג", solar_bills: "שמירת חשבונות חשמל" };
+const WAIT_HE = { parents_now: "שליחה עכשיו לכל מי שממתין", claude: "העברה לקלוד", message: "שליחת הודעה", cancel: "ביטול הודעה מתוזמנת", absence: "הכנת קישורי היעדרות", skip: "סימון היעדרויות כמטופלות", trial: "עדכון ניסיון", registration: "אישור רישום", attendance: "שמירת נוכחות", post: "פרסום פוסט", rule: "שמירת כלל", coach_access: "הרשאת מדריך" };
 export function awaitingYes(pending, now = Date.now()) {
   const lines = Object.entries(pending || {}).filter(([k, p]) => WAIT_HE[k] && p?.key && now - Date.parse(p.askedAt || p.at || 0) < CONFIRM_TTL_MS).map(([k, p]) => {
     const payload = JSON.parse(p.key);

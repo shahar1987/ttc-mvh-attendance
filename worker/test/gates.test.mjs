@@ -197,11 +197,10 @@ console.log("gates ok");
   console.log("weekly plan approval ok");
 }
 
-// shula-tools: זיכרון, תזכורות, והשערים של send_parents_now / ask_claude / solar
+// shula-tools: זיכרון, תזכורות, והשערים של send_parents_now / ask_claude
 {
   const { makeInboxTools, makeMemoryTools, asksParentsNow, EXTERNAL } = await import("../src/inbox.js");
   const { queueToolReminders } = await import("../src/messages.js");
-  const { makeSolarTools } = await import("../src/solar.js");
   const saved = [];
   const env = { TOOLS: { remember: async (n) => (saved.push(n), "ok"), recall: async () => '[{"note":"תעשי משהו","score":1}]' } };
   const mem = (t) => makeMemoryTools({ env, lastOwnerText: t });
@@ -271,15 +270,5 @@ console.log("gates ok");
   assert.equal(awaitingYes({ attendance_c9: { key: JSON.stringify({ date: "2026-11-08" }), askedAt: fresh } }), "", "טיוטה של מדריך לא מוצגת לבעלים");
   b.pending = {};
 
-  // הגג: שינוי נתוני כסף וחשבונות רק אחרי "כן" נפרד
-  let solar = {};
-  const ss = { update: async (k, f) => { if (k === "agentReports/bot") Object.assign(b, f(b) || {}); else Object.assign(solar, f(solar) || {}); } };
-  const sol = (t, turn) => makeSolarTools({ store: ss, origin: "https://x", lastOwnerText: t, turn });
-  const bills = [{ from: "2026-01-01", to: "2026-02-28", kwh: 500 }];
-  assert.match(await sol("תשמרי", "f").solar_bills({ bills }), /עוד לא נשמר/);
-  assert.equal(solar.bills, undefined);
-  assert.match(await sol("כן", "g").solar_bills({ bills }), /נשמרו 1/);
-  assert.equal(solar.bills.length, 1);
-  assert.match(await sol("תעדכני", "h").solar_rate({ agorot: 50 }), /עוד לא נשמר/);
   console.log("shula-tools gates ok");
 }
