@@ -1,3 +1,4 @@
+import { adsGoogleCallback } from "./dashboard.js";
 // 📧📅 המייל והיומן של הבעלים (Gmail + Google Calendar), דרך OAuth של חשבון הגוגל שלו.
 // חיבור חד-פעמי: שולה שולחת לו קישור /google/start, הוא מאשר בגוגל, וה-refresh token נשמר
 // ב-agentReports/google (האוסף חסום לאפליקציה בחוקי Firestore).
@@ -46,7 +47,7 @@ export async function spendKey(store, label, graceMs = 60 * 1000) {
 export const connectLink = async (store, origin) => `${origin}/google/start?k=${await issueKey(store, "google")}`;
 
 // מפתח ה-OAuth: מ-Cloudflare אם הוגדר שם, אחרת ממה שהבעלים הדביק בדף /google/start (נשמר ב-agentReports/google)
-async function client(env, store) {
+export async function client(env, store) {
   if (env.GOOGLE_CLIENT_ID) return { id: env.GOOGLE_CLIENT_ID, secret: env.GOOGLE_CLIENT_SECRET };
   const g = (await store.get("agentReports/google")) || {};
   return { id: g.clientId || "", secret: g.clientSecret || "" };
@@ -67,6 +68,8 @@ const setupPage = (redirect) =>
 export async function oauthRoute(req, env, store) {
   const url = new URL(req.url);
   const key = url.searchParams.get(url.pathname === "/google/callback" ? "state" : "k");
+  // כניסה לדשבורד עם גוגל משתמשת באותה כתובת חזרה (כבר רשומה במפתח ה-OAuth), עם מפתח משלה
+  if (url.pathname === "/google/callback" && (await checkKey(store, "ads-google", key))) return adsGoogleCallback(req, env, store);
   if (!(await checkKey(store, "google", key))) return new Response("forbidden", { status: 403 });
   const redirect = `${url.origin}/google/callback`;
   if (url.pathname === "/google/start") {

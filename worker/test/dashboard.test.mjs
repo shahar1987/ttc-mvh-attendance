@@ -201,3 +201,34 @@ console.log("campaign ok");
   assert.equal(plainLine({ name: "x", now: null, before: 3 }), null);
   console.log("plain ok");
 }
+
+// 🔑 כניסה עם גוגל: רק האימייל המאומת של משתמש המנהל שהטלפון שלו OWNER_PHONE
+{
+  const { adsGoogleCallback } = await import("../src/dashboard.js");
+  const docs = { "agentReports/bot": {} };
+  const users = [
+    { id: "o", role: "admin", phone: "0501234567", email: "Owner@Example.com" },
+    { id: "c", role: "coach", phone: "0507654321", email: "coach@example.com" },
+  ];
+  const st = { get: async (p) => docs[p] || null, merge: async (p, v) => (docs[p] = { ...(docs[p] || {}), ...v }), update: async (p, f) => { const v = f(docs[p] || {}); if (v) docs[p] = { ...(docs[p] || {}), ...v }; }, list: async () => users };
+  const genv = { OWNER_PHONE: "972501234567", GOOGLE_CLIENT_ID: "cid.apps.googleusercontent.com", GOOGLE_CLIENT_SECRET: "x" };
+  const b64 = (o) => Buffer.from(JSON.stringify(o)).toString("base64url");
+  const realFetch = globalThis.fetch;
+  const login = async (claims, ok = true) => {
+    globalThis.fetch = async () => new Response(JSON.stringify({ id_token: `h.${b64(claims)}.s` }), { status: ok ? 200 : 400 });
+    const start = await dashboardRoute(new Request("https://w/dashboard/google"), genv, st);
+    const state = new URL(start.headers.get("location")).searchParams.get("state");
+    const res = await adsGoogleCallback(new Request(`https://w/google/callback?state=${state}&code=c`), genv, st);
+    globalThis.fetch = realFetch;
+    return res;
+  };
+  const good = { aud: genv.GOOGLE_CLIENT_ID, email: "owner@example.com", email_verified: true };
+  const yes = await login(good);
+  assert.equal(yes.status, 303, "הבעלים נכנס");
+  assert.match(yes.headers.get("set-cookie") || "", /__Host-ads=/);
+  assert.equal((await login({ ...good, email: "coach@example.com" })).status, 403, "חשבון אחר — לא");
+  assert.equal((await login({ ...good, email_verified: false })).status, 403, "אימייל לא מאומת — לא");
+  assert.equal((await login({ ...good, aud: "other" })).status, 403, "טוקן של אפליקציה אחרת — לא");
+  assert.equal((await login(good, false)).status, 403, "שגיאה מגוגל — לא");
+  console.log("google login ok");
+}

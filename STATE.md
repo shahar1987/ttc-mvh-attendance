@@ -1,3 +1,10 @@
+## [שוחרר 21.12] 2026-12-21 — כניסה לדשבורד הפרסום עם גוגל (שלום: "המפתח של הכניסה צריך להיות של גוגל")
+סוג: ✨ קטן (worker/src/dashboard.js, worker/src/google.js, worker/src/index.js; בלי נתוני נוכחות, בלי חוקים).
+- כפתור "כניסה עם גוגל" בדף הדשבורד. /dashboard/google ← גוגל (openid email) ← /google/callback (אותה כתובת חזרה שכבר רשומה במפתח ה-OAuth, מפתח מצב נפרד ads-google).
+- נכנס רק אימייל מאומת ששווה לאימייל של משתמש המנהל שהטלפון שלו OWNER_PHONE. אין אימייל בקוד. הקישור החד-פעמי מ-Claude Duet ממשיך לעבוד.
+- מפתחות ה-inbox וה-feed נשארו: מפתח ה-inbox אקראי באורך 128 ביט, כך שה-hash בריפו לא חושף אותו; החלפה הייתה שוברת משימות שלא כולן גלויות מכאן.
+- בודק: worker ירוק (בדיקה חדשה ב-dashboard.test: בעלים נכנס, חשבון אחר/לא מאומת/aud אחר/שגיאה — 403).
+
 ## [שוחרר 21.12] 2026-12-21 — תיקונים מבדיקת האבטחה (security-audit של Cloudflare, 67 ממצאים; שלום: "תתקן הכל")
 סוג: 🔒 אבטחה. בלי שינוי בחוזה הנוכחות, בלי שינוי בחוקי Firestore.
 - התקנות נעולות ב-CI: ci/build, ci/admin, ci/sync, ci/rules (package-lock + npm ci --ignore-scripts); playwright ב-agents/package-lock; pip עם --require-hashes (backup/requirements.txt, ci/voice/requirements.txt).

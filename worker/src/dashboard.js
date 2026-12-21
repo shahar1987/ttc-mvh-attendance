@@ -1,7 +1,8 @@
 // 📊 דשבורד פרסום: דף פרטי (קישור חתום, בלי התחברות) שמציג את מה שסוכן הנתונים (agents/insights.mjs) אסף
 // מ-Meta הלילה: עוקבים, פוסטים מתוזמנים בפייסבוק, פוסט שמחכה ל"כן", חשיפה לכל פוסט וממוצע לפי סוג.
 // קריאה בלבד: לא נוגע ב-Meta ולא בשום מסמך. מספר שלא ידוע מוצג "לא זמין", אף פעם לא 0.
-import { issueKey, checkKey, spendKey } from "./google.js";
+import { issueKey, checkKey, spendKey, client } from "./google.js";
+import { normalizePhone } from "../../agents/lib/analysis.mjs";
 import { sha256 } from "./inbox.js";
 import { notifyOwner } from "../../agents/lib/whatsapp.mjs";
 import { outboxMap } from "./queue.js";
@@ -28,7 +29,8 @@ const ADS_DAYS = 14;
 const SEC = { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "x-robots-tag": "noindex, nofollow", "x-content-type-options": "nosniff", "x-frame-options": "DENY", "referrer-policy": "no-referrer", "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'; img-src 'self' data: https:; font-src https:; form-action 'self'; base-uri 'none'; frame-ancestors 'none'" };
 const hex = (n) => [...crypto.getRandomValues(new Uint8Array(n))].map((b) => b.toString(16).padStart(2, "0")).join("");
 const page = (msg, status = 200, extra = {}) => new Response(`<!doctype html><html lang="he" dir="rtl"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><meta name="robots" content="noindex"><title>דשבורד פרסום</title><body style="font:20px/1.5 system-ui;padding:24px;max-width:480px;margin:auto">${msg}</body></html>`, { status, headers: { ...SEC, ...extra } });
-const ADS_NO_ACCESS = `<h2>צריך קישור כניסה</h2><p>כתוב "דשבורד" בצ'אט של Claude, ופתח את הקישור שתקבל.</p>`;
+const GOOGLE_BTN = `<p><a href="/dashboard/google" style="display:inline-block;font:20px system-ui;padding:12px 28px;border-radius:12px;background:#3D4617;color:#fff;text-decoration:none">כניסה עם גוגל</a></p>`;
+const ADS_NO_ACCESS = `<h2>כניסה לדשבורד הפרסום</h2>${GOOGLE_BTN}<p>או: כתוב "דשבורד" בצ'אט של Claude, ופתח את הקישור שתקבל.</p>`;
 const adsCookie = (req) => (req.headers.get("cookie") || "").split(/;\s*/).find((c) => c.startsWith(`${ADS_COOKIE}=`))?.slice(ADS_COOKIE.length + 1) || "";
 export async function adsSession(req, store) {
   const t = adsCookie(req);
@@ -47,10 +49,50 @@ async function adsLogin(req, store) {
   const k = String((await req.formData()).get("k") || "");
   if (!(await checkKey(store, "ads-login", k))) return gone;
   await spendKey(store, "ads-login");
+  return newSession(store);
+}
+async function newSession(store) {
   const t = hex(32);
   const h = await sha256(t);
   await store.update(ADS_AUTH, (cur) => ({ sessions: [...((cur || {}).sessions || []).filter((x) => x.exp > Date.now()), { hash: h, exp: Date.now() + ADS_DAYS * 864e5 }].slice(-3) }));
   return new Response("", { status: 303, headers: { location: "/dashboard", "set-cookie": `${ADS_COOKIE}=${t}; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=${ADS_DAYS * 86400}` } });
+}
+
+// 🔑 כניסה עם גוגל (שלום, 21.12.2026): נכנס רק מי שהאימייל המאומת שלו בגוגל הוא האימייל של משתמש המנהל
+// באפליקציה שהטלפון שלו הוא OWNER_PHONE. בלי אימייל בקוד (הריפו ציבורי). הקישור החד-פעמי ממשיך לעבוד.
+async function adsGoogleStart(req, env, store) {
+  const c = await client(env, store);
+  if (!c.id) return page(`<h2>כניסה עם גוגל לא מוגדרת</h2><p>כתוב "דשבורד" בצ'אט של Claude לקישור כניסה.</p>`, 503);
+  const origin = new URL(req.url).origin;
+  const q = new URLSearchParams({ client_id: c.id, redirect_uri: `${origin}/google/callback`, response_type: "code", scope: "openid email", prompt: "select_account", state: await issueKey(store, "ads-google") });
+  return Response.redirect(`https://accounts.google.com/o/oauth2/v2/auth?${q}`, 302);
+}
+export async function ownerEmail(env, store) {
+  const owner = normalizePhone(String(env.OWNER_PHONE || ""));
+  if (!owner) return "";
+  const u = (await store.list("users")).find((x) => x.role === "admin" && x.email && normalizePhone(String(x.phone || "")) === owner);
+  return String(u?.email || "").trim().toLowerCase();
+}
+export async function adsGoogleCallback(req, env, store) {
+  const url = new URL(req.url);
+  await spendKey(store, "ads-google", 0);
+  const c = await client(env, store);
+  // הטוקן מגיע ישירות מגוגל בחיבור מוצפן (לא מהדפדפן), ולכן מותר לקרוא את ה-id_token בלי לאמת חתימה
+  const r = await fetch("https://oauth2.googleapis.com/token", {
+    method: "POST",
+    headers: { "content-type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({ code: url.searchParams.get("code") || "", client_id: c.id, client_secret: c.secret, redirect_uri: `${url.origin}/google/callback`, grant_type: "authorization_code" }),
+  });
+  const j = await r.json().catch(() => ({}));
+  let claims = {};
+  try {
+    claims = JSON.parse(atob(String(j.id_token || "").split(".")[1].replace(/-/g, "+").replace(/_/g, "/")));
+  } catch {}
+  const email = String(claims.email || "").toLowerCase();
+  const allowed = await ownerEmail(env, store);
+  if (!r.ok || claims.aud !== c.id || claims.email_verified !== true || !email || !allowed || email !== allowed)
+    return page(`<h2>החשבון הזה לא מורשה</h2><p>הכניסה עם גוגל פתוחה רק לחשבון של בעל המועדון.</p>${GOOGLE_BTN}`, 403);
+  return newSession(store);
 }
 
 // פעם ביום, אחרי שהסוכן הלילי עדכן את הנתונים: הקישור לדשבורד בוואטסאפ (שחר, 20.10.2026).
@@ -69,6 +111,7 @@ export async function dailyDashboard(env, store, origin, send) {
 export async function dashboardRoute(req, env, store) {
   const url = new URL(req.url);
   if (url.pathname === "/dashboard/login") return adsLogin(req, store);
+  if (url.pathname === "/dashboard/google") return adsGoogleStart(req, env, store);
   if (url.pathname !== "/dashboard") return new Response("not found", { status: 404 });
   if (!(await adsSession(req, store))) return page(ADS_NO_ACCESS, 401);
   const [insights, bot, feed] = await Promise.all([store.get("agentReports/insights"), store.get("agentReports/bot"), store.get("agentReports/insightsFeed")]);

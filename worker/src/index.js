@@ -136,7 +136,7 @@ const app = {
     }
     // 📝 טופס הצטרפות להורים ודף ההדפסה עם הברקוד (join.js)
     if (url.pathname === "/join" || url.pathname === "/join/print") return joinRoute(req, env, db(env));
-    if (url.pathname === "/dashboard" || url.pathname === "/dashboard/login") return dashboardRoute(req, env, db(env));
+    if (url.pathname === "/dashboard" || url.pathname === "/dashboard/login" || url.pathname === "/dashboard/google") return dashboardRoute(req, env, db(env));
     if (url.pathname === "/insights/feed") return feedRoute(req, env, db(env));
     if (url.pathname === "/insights/campaign") return campaignRoute(req, env, db(env), waConfig(env));
     if (url.pathname === "/inbox") return inboxRoute(req, env, db(env), waConfig(env));
