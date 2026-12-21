@@ -70,8 +70,9 @@ async function adsGoogleStart(req, env, store) {
 export async function ownerEmail(env, store) {
   const owner = normalizePhone(String(env.OWNER_PHONE || ""));
   if (!owner) return "";
-  const u = (await store.list("users")).find((x) => x.role === "admin" && x.email && normalizePhone(String(x.phone || "")) === owner);
-  return String(u?.email || "").trim().toLowerCase();
+  const u = (await store.list("users")).find((x) => String(x.role || "").trim().toLowerCase() === "admin" && normalizePhone(String(x.phone || "")) === owner);
+  if (!u) return "";
+  return String(u.email || (await store.authEmail(u.id).catch(() => "")) || "").trim().toLowerCase();
 }
 export async function adsGoogleCallback(req, env, store) {
   const url = new URL(req.url);

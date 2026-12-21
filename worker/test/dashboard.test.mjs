@@ -207,10 +207,10 @@ console.log("campaign ok");
   const { adsGoogleCallback } = await import("../src/dashboard.js");
   const docs = { "agentReports/bot": {} };
   const users = [
-    { id: "o", role: "admin", phone: "0501234567", email: "Owner@Example.com" },
+    { id: "o", role: "Admin", phone: "0501234567" }, // כמו במאגר: בלי אימייל, Admin באות גדולה
     { id: "c", role: "coach", phone: "0507654321", email: "coach@example.com" },
   ];
-  const st = { get: async (p) => docs[p] || null, merge: async (p, v) => (docs[p] = { ...(docs[p] || {}), ...v }), update: async (p, f) => { const v = f(docs[p] || {}); if (v) docs[p] = { ...(docs[p] || {}), ...v }; }, list: async () => users };
+  const st = { get: async (p) => docs[p] || null, merge: async (p, v) => (docs[p] = { ...(docs[p] || {}), ...v }), update: async (p, f) => { const v = f(docs[p] || {}); if (v) docs[p] = { ...(docs[p] || {}), ...v }; }, list: async () => users, authEmail: async (uid) => (uid === "o" ? "Owner@Example.com" : "") };
   const genv = { OWNER_PHONE: "972501234567", GOOGLE_CLIENT_ID: "cid.apps.googleusercontent.com", GOOGLE_CLIENT_SECRET: "x" };
   const b64 = (o) => Buffer.from(JSON.stringify(o)).toString("base64url");
   const realFetch = globalThis.fetch;

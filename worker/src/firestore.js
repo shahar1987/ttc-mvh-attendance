@@ -21,7 +21,7 @@ async function fetchToken(sa, now) {
   const claims = b64urlText(
     JSON.stringify({
       iss: sa.client_email,
-      scope: "https://www.googleapis.com/auth/datastore",
+      scope: "https://www.googleapis.com/auth/datastore https://www.googleapis.com/auth/identitytoolkit", // identitytoolkit — לאימייל של חשבון ההתחברות (dashboard.js)
       aud: "https://oauth2.googleapis.com/token",
       iat: now,
       exp: now + 3600,
@@ -100,6 +100,11 @@ export function db(env) {
     return j;
   };
   return {
+    // האימייל של חשבון ההתחברות (Firebase Auth) לפי uid — מסמך המשתמש באפליקציה לא תמיד שומר אימייל
+    async authEmail(uid) {
+      const j = await call(`https://identitytoolkit.googleapis.com/v1/projects/${sa.project_id}/accounts:lookup`, { method: "POST", body: JSON.stringify({ localId: [uid] }) });
+      return String(j?.users?.[0]?.email || "");
+    },
     async get(path) {
       const j = await call(`${base}/${path}`);
       return j ? docOut(j) : null;
