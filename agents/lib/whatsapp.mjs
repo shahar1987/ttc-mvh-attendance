@@ -6,7 +6,7 @@ export function waConfig(env) {
   const token = env.WHATSAPP_TOKEN;
   const phoneId = env.WHATSAPP_PHONE_ID;
   if (!token || !phoneId) return null;
-  return { token, phoneId, owner: env.OWNER_PHONE || "", ownerOff: String(env.OWNER_WHATSAPP || "").toLowerCase() === "off" };
+  return { token, phoneId, owner: env.OWNER_PHONE || "", ownerDual: !!env.CODEX_OWNER_SHA256, ownerOff: String(env.OWNER_WHATSAPP || "").toLowerCase() === "off" };
 }
 
 // 📴 כשהוואטסאפ לבעלים כבוי (ownerOff), notifyOwner מעביר את ההודעה ל-hook הזה במקום לשלוח (ה-worker: worker/src/ownerFeed.js)
@@ -121,7 +121,17 @@ export async function notifyOwner(cfg, { lastOwnerMsgAt, text, template, templat
   if (!cfg || !cfg.owner) return "skipped: WhatsApp not configured";
   if (cfg.ownerOff) {
     if (ownerFeed) await ownerFeed(meta ? { text, key, meta } : { text, key });
-    return "duet";
+    if (!cfg.ownerDual) return "duet";
+    // Keep the owner feed even if Meta cannot deliver. Never retry a successful feed append.
+    try {
+      return await notifyOwner({ ...cfg, ownerOff: false }, {
+        lastOwnerMsgAt, text, template: template || "agent_alert",
+        templateParam: templateParam || "יש עדכון חדש משולה ב־Codex", buttons, replyTo, onSent
+      });
+    } catch {
+      console.warn("Owner WhatsApp delivery failed, feed retained");
+      return "feed-only";
+    }
   }
   const open = lastOwnerMsgAt && Date.now() - new Date(lastOwnerMsgAt).getTime() < 23 * 3600 * 1000;
   if (open) {

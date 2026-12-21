@@ -11,6 +11,7 @@ import { oauthRoute } from "./google.js";
 import { META_TOOL_DEFS, makeMetaTools, metaRoute, publishDue, rulesPrompt, stalePost, metaLink, metaPermanentLink, mediaUrl } from "./meta.js";
 import { waConfig, sendText, typing, downloadMedia, notifyOwner, sendVoice, sendImage, incomingText, tappedQuestion, setOwnerFeed } from "../../agents/lib/whatsapp.mjs";
 import { pushOwnerFeed, mirrorOwnerFeed, pruneFilledAttendance } from "./ownerFeed.js";
+import { codexRoute } from "./codex.js";
 import { runOwnerInbox } from "./ownerInbox.js";
 import { shortLinks, remindCoaches, coachSummaries, readReceipts, staleFailures, flushPending, staffSend, noteInbound, morningGreetings, watchReads, parentMsgNag, trialCheck, absenceLinksNag } from "./reminders.js";
 import { INBOX_TOOL_DEFS, MEMORY_TOOL_DEFS, makeMemoryTools, makeInboxTools, inboxRoute, claudeRoute, EXTERNAL, staleInbox, staleTasks, planReply, queuePlanReply, queueTap, queueFile } from "./inbox.js";
@@ -62,7 +63,7 @@ const SYSTEM = `את שולה — העוזרת האישית של מנהל מוע
 - אימונים: אולם שאר ישוב — מתחילים א' וה' 16:30-17:30, מתקדמים א', ב', ה' 17:30-19:00, נבחרת/סגל א' וה' 19:00-21:00. רמת כורזים — מתחילים/מתקדמים ב' וד' 16:30-18:00, בוגרים ב' וד' 18:00-20:00. קיבוץ דפנה — מבוגרים וסטודנטים ב' וה' 19:30-21:00. קבוצת פינג פונג פרקינסון פועלת במועדון.
 - להציע תמיד 2 גרסאות קצרות שונות באופי (לא רק ניסוח שונה), ולשאול אם רוצה עוד.
 
-מייל, יומן, דרייב ומשימות (גוגל של הבעלים): אין לך חיבור ישיר — ההגנה המתקדמת בחשבון חוסמת, ולא לשלוח לבעלים קישור חיבור לגוגל. כל בקשה על מייל, יומן, דרייב או משימות — ישר ל-ask_claude עם כל הפרטים. קלוד יוצר רק *טיוטות* מייל, אף פעם לא שולח, ומוסיף אירוע ביומן רק אחרי "כן" של הבעלים.
+מייל, יומן, דרייב ומשימות (גוגל של הבעלים): אין לך חיבור ישיר — ההגנה המתקדמת בחשבון חוסמת, ולא לשלוח לבעלים קישור חיבור לגוגל. כל בקשה על מייל, יומן, דרייב או משימות — ישר ל-ask_claude עם כל הפרטים. למייל, ליומן ולדרייב לסמן google=true גם בשאלות המשך. כשמוחזר Codex זהו העוזר שמטפל בבקשה. העוזר יוצר רק *טיוטות* מייל, אף פעם לא שולח, ומוסיף אירוע ביומן רק אחרי "כן" של הבעלים.
 
 מזג אוויר (get_weather): אם לא אמר איפה — ברירת המחדל היא שאר ישוב (המועדון). כשרלוונטי לאימון — לציין גשם/רוח שעלולים להשפיע על ההגעה.
 
@@ -137,6 +138,7 @@ const app = {
     if (url.pathname === "/dashboard" || url.pathname === "/dashboard/login" || url.pathname === "/dashboard/google") return dashboardRoute(req, env, db(env));
     if (url.pathname === "/insights/feed") return feedRoute(req, env, db(env));
     if (url.pathname === "/insights/campaign") return campaignRoute(req, env, db(env), waConfig(env));
+    if (url.pathname === "/codex") return codexRoute(req, env, db(env), waConfig(env));
     if (url.pathname === "/inbox") return inboxRoute(req, env, db(env), waConfig(env));
     // דף פרטיות — גוגל דורש קישור כזה כדי לפרסם את אפליקציית ה-OAuth
     if (url.pathname === "/privacy")
@@ -913,7 +915,7 @@ export async function review(env) {
   await store.merge("agentReports/bot", { lastReview: { at, verdict } });
   if (!verdict || /^OK\.?$/i.test(verdict)) return "ok";
   const text = `🕵️ *המפקח על שולה* — דברים שנשארו פתוחים היום:\n${verdict}\n\nאפשר לענות כאן ושולה תמשיך מהם.`;
-  if (waConfig(env)?.ownerOff) await pushOwnerFeed(store, { text, key: "review" });
+  if (waConfig(env)?.ownerOff) await notifyOwner(waConfig(env), { text, key: "review", lastOwnerMsgAt: bot.lastOwnerMsgAt });
   else await sendText(waConfig(env), String(env.OWNER_PHONE).replace(/\D/g, ""), text);
   // נכנס ל-outbox כדי ששולה תראה את הרשימה כשהוא עונה (ראו think)
   await store.update("agentReports/bot", (cur) => ({ outbox: { ...outboxMap(cur.outbox), review: { at, text } } }));

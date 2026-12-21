@@ -2,6 +2,7 @@
 // או כל משימה אחרת) נרשם כמסמך agentReports/ask_<id>. רוטינה של קלוד (פעם בשעה) מושכת את הבקשות הפתוחות
 // ב-GET /inbox, עונה ב-POST /inbox, והתשובה נשלחת לבעלים בוואטסאפ.
 // המפתח עצמו שמור רק ברוטינה; כאן (ריפו ציבורי) רק ה-SHA-256 שלו.
+import { isGoogleRequest, sha256 } from "./codex.js";
 import { notifyOwner, sendImage } from "../../agents/lib/whatsapp.mjs";
 import { issueKey, checkKey, dropKey } from "./google.js";
 import { outboxMap } from "./queue.js";
@@ -123,7 +124,7 @@ export async function claudeRoute(req, env, store) {
     .join("")}<button style="font:18px system-ui;padding:10px 20px">שמירה</button></form>`);
 }
 
-export const sha256 = async (s) => [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s)))].map((b) => b.toString(16).padStart(2, "0")).join("");
+export { sha256 } from "./codex.js";
 
 export async function inboxRoute(req, env, store, wa) {
   const url = new URL(req.url);
@@ -146,7 +147,7 @@ export async function inboxRoute(req, env, store, wa) {
     });
   }
   // כל בקשה במסמך משלה (agentReports/ask_<id>), כדי ששתי כתיבות במקביל לא ידרסו זו את זו
-  if (req.method === "GET") return Response.json((await store.where("agentReports", "inboxStatus", "open")).map(({ id, at, request, said }) => ({ id: id.slice(4), at, request: said ? `${request}\n\n[מה שהבעלים אמר, במילים שלו:\n${said}]` : request, status: "open" })).sort((a, b) => a.at.localeCompare(b.at)));
+  if (req.method === "GET") return Response.json((await store.where("agentReports", "inboxStatus", "open")).filter(x => x.handler !== "codex").map(({ id, at, request, said }) => ({ id: id.slice(4), at, request: said ? `${request}\n\n[מה שהבעלים אמר, במילים שלו:\n${said}]` : request, status: "open" })).sort((a, b) => a.at.localeCompare(b.at)));
   const { id, answer, notify, buttons, reply_to, task_result, ok, note, image, mime } = await req.json();
   // ✅ תוצאה ממשימה: מה שהובטח ללחיצה הזאת בוצע או נכשל. הצלחה שקטה, כי המשימה כבר עדכנה על הכרטיס
   if (task_result) {
@@ -189,7 +190,7 @@ export async function inboxRoute(req, env, store, wa) {
     return Response.json({ ok: true });
   }
   const item = typeof id === "string" && /^[a-z0-9]{1,16}$/.test(id) && (await store.get(`agentReports/ask_${id}`));
-  if (!item || item.inboxStatus !== "open" || !answer) return Response.json({ ok: false, error: "no such open request" }, { status: 404 });
+  if (!item || item.handler === "codex" || item.inboxStatus !== "open" || !answer) return Response.json({ ok: false, error: "no such open request" }, { status: 404 });
   const at = new Date().toISOString();
   await store.merge(`agentReports/ask_${id}`, { inboxStatus: item.tap ? "waiting" : "done", answer, doneAt: at });
   if (item.silent) return Response.json({ ok: true }); // הפעלה שקטה (לחיצת כפתור) — אין מה לבשר לבעלים
@@ -228,8 +229,8 @@ export const INBOX_TOOL_DEFS = [
   {
     name: "ask_claude",
     description:
-      "מעביר בקשה לקלוד, שיש לו את חיבורי הגוגל של הבעלים (ג'ימייל, יומן, דרייב, כולל עריכת Google Docs/Sheets) וסקילים: תדריך בוקר לפי בקשה, מחקר, מסמכים/אקסל/מצגות/PDF, תמונות וסרטונים, עיצוב אתרים, SEO, שכתוב טקסט, שינוי באפליקציית הנוכחות, יצירת סקיל חדש. התשובה (טקסט או קישור לקובץ) מגיעה לבעלים בוואטסאפ; כמה זמן זה ייקח — רק מה שהכלי מחזיר, לא להבטיח פחות ולא לנחש בינתיים את התשובה. request = הבקשה המלאה במילים של הבעלים: מה, בשביל מי, פורמט, מקור נתונים, דגשים.",
-    input_schema: { type: "object", properties: { request: { type: "string" } }, required: ["request"], additionalProperties: false },
+      "מעביר בקשה לעוזר המתאים. עבור חיבורי הגוגל של הבעלים יש לסמן google=true (ג'ימייל, יומן, דרייב, כולל עריכת Google Docs/Sheets) וסקילים: תדריך בוקר לפי בקשה, מחקר, מסמכים/אקסל/מצגות/PDF, תמונות וסרטונים, עיצוב אתרים, SEO, שכתוב טקסט, שינוי באפליקציית הנוכחות, יצירת סקיל חדש. התשובה (טקסט או קישור לקובץ) מגיעה לבעלים בוואטסאפ; כמה זמן זה ייקח — רק מה שהכלי מחזיר, לא להבטיח פחות ולא לנחש בינתיים את התשובה. request = הבקשה המלאה במילים של הבעלים: מה, בשביל מי, פורמט, מקור נתונים, דגשים.",
+    input_schema: { type: "object", properties: { request: { type: "string" }, google: { type: "boolean", description: "true for owner mail, calendar or Drive queries, including follow-ups" } }, required: ["request"], additionalProperties: false },
   },
   {
     name: "send_parents_now",
@@ -284,7 +285,7 @@ export function makeInboxTools({ env, store, origin, lastOwnerText = "", ownerRe
     async claude_link() {
       return `${origin}/claude/start?k=${await issueKey(store, "claude")} (תקף 30 דקות. בדף: המשימה של שולה בקלוד ← עריכה ← Add another trigger ← API ← Generate token ← להדביק ← שמירה)`;
     },
-    async ask_claude({ request }) {
+    async ask_claude({ request, google = false }) {
       // לקלוד יש גישה למייל ולדרייב — בקשה שלא נשמעת כמו מה שהבעלים כתב צריכה "כן" נפרד
       // המודל מרחיב את הבקשה, ואז "מה ביומן מחר?" נתקע על שאלת אישור (3.11). לכן לא מאשרים את הנוסח שלו אלא עוקפים אותו:
       // יוצא רק מה שהבעלים אמר או ראה, ככה תוכן חיצוני בהיסטוריה לא יכול להוסיף כלום לבקשה
@@ -301,7 +302,9 @@ export function makeInboxTools({ env, store, origin, lastOwnerText = "", ownerRe
       const bot = (await store.get("agentReports/bot")) || {};
       const id = Math.random().toString(36).slice(2, 8);
       // said: מה שהוא אמר בפועל. המודל מנסח מחדש, וב-3.11 בדיקה שביקש הפכה לשלוש טיוטות לדוגמה
-      await store.merge(`agentReports/ask_${id}`, { at: new Date().toISOString(), request, ...(authored ? {} : { said: String(ownerRecent).slice(-1500) }), ...(channel === "app" ? { channel } : {}), inboxStatus: "open" });
+      const codex = env.CODEX_OWNER_SHA256 && (google === true || isGoogleRequest(request));
+      await store.merge(`agentReports/ask_${id}`, { at: new Date().toISOString(), request, ...(codex ? { handler: "codex" } : {}), ...(authored ? {} : { said: String(ownerRecent).slice(-1500) }), ...(channel === "app" ? { channel } : {}), inboxStatus: "open" });
+      if (codex) return "נרשם. הבקשה הועברה ל־Codex. התשובה תגיע כשהמחשב פעיל.";
       if (await fireRoutine(env, store, id)) return `נשלח לקלוד, והוא כבר עובד על זה. התשובה תגיע אליך ${where} בעוד דקה-שתיים.`;
       const base = `נרשם. קלוד יענה עד שעה, והתשובה תגיע אליך ${where}.`;
       // קישור ההפעלה המיידית נשלח לכל היותר פעם ביום, כדי לא לנדנד בכל בקשה
