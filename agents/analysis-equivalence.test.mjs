@@ -76,3 +76,37 @@ test("agent pending list == app (absenceAlerts)", { skip: !existsSync(APP) && "p
   assert.deepEqual([...agent].sort(), [...appRepeat].sort());
   assert.ok(agent.includes(`repeat:${d(1)}:twoInARow:${d(1)},${d(3)}`), "the fixture has a repeat");
 });
+
+// הכללים המשותפים שהועתקו מ-part-a.js לסוכנים: אותה תשובה על אותם קלטים
+function appHelpers() {
+  const src = readFileSync(APP, "utf8");
+  const list = (name) => {
+    const start = src.indexOf(`var ${name} = [`);
+    assert.ok(start >= 0, `${name} not found in part-a.js`);
+    return src.slice(start, src.indexOf("];", start) + 2);
+  };
+  const names = ["normalizePhone", "isValidPhone", "isAdultGroup", "guessGender", "playerGender", "skipAbsenceMsg"];
+  const code = [list("maleNameExceptions"), list("femaleNameHints"), ...names.map((n) => extract(src, n))].join("\n");
+  return new Function(`${code}\nreturn { ${names.join(", ")} };`)();
+}
+
+test("shared rules == app (phone, adult group, gender, skip message)", { skip: !existsSync(APP) && "part-a.js not found" }, async () => {
+  const app = appHelpers();
+  const agent = { ...(await import("./lib/analysis.mjs")), ...(await import("./lib/gender.mjs")) };
+  const phones = ["050-1234567", "00972501234567", "501234567", "04-8123456", "1234", "", null, "972-050-1234567"];
+  for (const v of phones) {
+    assert.equal(agent.normalizePhone(v), app.normalizePhone(v), `normalizePhone(${v})`);
+    assert.equal(agent.isValidPhone(v), app.isValidPhone(v), `isValidPhone(${v})`);
+  }
+  const groupsIn = [null, { name: "מבוגרים מתקדמים" }, { name: "ילדים א" }, { name: "סגל" }, { name: "ילדים", isAdultGroup: true }, { name: "בוגרים", isAdultGroup: false }];
+  for (const g of groupsIn) assert.equal(agent.isAdultGroup(g), app.isAdultGroup(g), `isAdultGroup(${JSON.stringify(g)})`);
+  const namesIn = ["נועה כהן", "משה לוי", "דניאל", "יעל", "אריה", "שירה", "עומר", "", "  רות  בן דוד"];
+  for (const n of namesIn) {
+    assert.equal(agent.guessGender(n), app.guessGender(n), `guessGender(${n})`);
+    assert.equal(agent.playerGender({ name: n }), app.playerGender({ name: n }), `playerGender(${n})`);
+  }
+  assert.equal(agent.playerGender({ name: "יעל", gender: "m" }), app.playerGender({ name: "יעל", gender: "m" }));
+  const att = [A("p1", d(1), "Present", { groupId: "g2" }), A("p2", d(1), "Absent"), A("p3", d(1), "Absent", { excused: true })];
+  for (const [p, g] of [[P("p1"), "g1"], [P("p2"), "g1"], [P("p3"), "g1"], [P("p4", { groupId: "g2" }), "g1"]])
+    assert.equal(agent.skipAbsenceMsg(p, g, att, d(1)), app.skipAbsenceMsg(p, g, att, d(1)), `skipAbsenceMsg(${p.id})`);
+});

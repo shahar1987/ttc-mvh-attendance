@@ -2071,8 +2071,7 @@ function JoinOwnerScreen({ groups: G, players: PL }) {
           }),
       ),
     reject = (r) => askConfirm(`למחוק את הבקשה של ${r.child}?`, { yes: "כן, למחוק", danger: !0 }).then((ok) => ok && act(r, () => {})),
-    on = !!(cfg && cfg.enabled && cfg.code),
-    pill = (active) => `min-h-[40px] px-3.5 rounded-full text-sm font-semibold ${active ? "bg-[#2F6DB5] text-white" : "bg-slate-100 text-slate-600"}`;
+    on = !!(cfg && cfg.enabled && cfg.code);
   return e.createElement(
     "div",
     { className: "px-4 pt-4 pb-6 flex flex-col gap-4 text-right" },

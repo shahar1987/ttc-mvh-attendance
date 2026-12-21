@@ -1,3 +1,11 @@
+## [שוחרר 21.12] 2026-12-21 — ממצאי codegraph / nano-coding (שלום: "תתקן הכל")
+סוג: 🎨 ניקוי קוד. בלי שינוי בחוזה הנוכחות, בלי חוקים, בלי שינוי במסכים.
+- טלפון: worker/src/join.js ו-scripts/sync_payments.mjs עוברים דרך normalizePhone המשותף (agents/lib/analysis.mjs). הפורמט שנשמר לא השתנה (joinRequests: 05XXXXXXXX; מפתח ההתאמה בתשלומים: בלי 0/972). עכשיו מתקבלים גם 00972… ומספר בלי 0 מוביל.
+- בדיקת שקילות חדשה ב-agents/analysis-equivalence.test.mjs: normalizePhone, isValidPhone, isAdultGroup, guessGender, playerGender, skipAbsenceMsg — האפליקציה מול הסוכנים. שינוי באחד בלי השני נכשל.
+- קוד מת: pill (part-b, מסך בקשות הצטרפות) ופונקציית ארכיון שלא נקראה (part-a, דשבורד).
+- לא בוצע: פיצול מסכים ענקיים ושינוי שמות קצרים (נוגד את כלל "שמות משתנים קצרים" במיומנות deploy, סיכון בלי תועלת למאמן); הפרדת הגג הסולארי ל-worker נפרד (צריך את SHELLY_KEY מהבעלים — סוד שלא ניתן להעתיק).
+- בודק: agents 150/150, worker ירוק, privacy-guard תקין, build מקומי 1MB.
+
 ## [שוחרר 21.12] 2026-12-21 — הסרת לוח המועדון (הפורטל) ומרוץ העגור (שלום: "מחק... אני לא צריך אותו יותר", בחר "למחוק הכל")
 סוג: 🔒 נתונים וחוקים — שלום החליט במפורש: למחוק הכל, כולל הריפו, ההרשמות והנתונים.
 - חוקי Firestore: הוסרו כל הסעיפים של הלוח (boardMembers, boardMemberMatches, eventSignups, eventSignupExports, pushTokens, boardPublic, boardPosts, boardImages, boardVisits, boardManagers, pushRequests) והפונקציות isGoogleUser/isBoardOwner/isBoardManager. הכלל האחרון חוסם אותם עכשיו. system/boardOwner נשאר — טופס ההצטרפות (isJoinOwner) משתמש בו.

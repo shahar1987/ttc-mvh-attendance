@@ -36,6 +36,7 @@
 import admin from "firebase-admin";
 import { JWT } from "google-auth-library";
 import * as XLSX from "xlsx";
+import { normalizePhone } from "../agents/lib/analysis.mjs";
 
 const DRIVE_FOLDER_ID = "1BDA-dBIcalpI1O4lllsDlNbk1nZ-OwFM"; // "תשלומים - מועדון טניס שולחן מבואות החרמון"
 const PAYMENT_EXCLUDED_GROUP_NAME = "חוגים רמת כורזים";
@@ -215,12 +216,8 @@ export function crossGroupMatches(players, nameSet, fileFamily, filePersonal, sa
 // משאיר ספרות בלבד ומוריד קידומת בינלאומית/אפס מוביל, כדי ש-"972501234567",
 // "0501234567" ו-"050" + "1234567" (שתי עמודות בקובץ) יהיו אותו מפתח.
 export function normalisePhone(s) {
-  let d = (s || "").toString().replace(/\D/g, "");
-  if (!d) return "";
-  if (d.startsWith("972")) d = d.slice(3);
-  if (d.startsWith("0")) d = d.slice(1);
-  if (d.length < 8 || d.length > 10) return "";
-  return d;
+  const d = normalizePhone(s).replace(/^972/, "");
+  return d.length < 8 || d.length > 10 ? "" : d;
 }
 
 export function detectPhoneColumns(header) {

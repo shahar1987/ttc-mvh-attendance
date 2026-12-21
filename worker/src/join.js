@@ -4,6 +4,7 @@
 // ההגדרות (קוד סודי, קבוצות, טלפון לשאלות) ב-joinConfig/main — נערכות רק במסך "בקשות הצטרפות" באפליקציה.
 import qrcode from "qrcode-generator";
 import { notifyOwner, waConfig } from "../../agents/lib/whatsapp.mjs";
+import { normalizePhone } from "../../agents/lib/analysis.mjs";
 
 const PER_IP_HOUR = 5;
 const PER_DAY = 60;
@@ -14,10 +15,10 @@ const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "
 const clean = (s, max) => String(s ?? "").replace(/[\u0000-\u001f\u007f<>]/g, "").replace(/\s+/g, " ").trim().slice(0, max);
 const NAME = /^[א-תa-zA-Z'"׳״\-. ]{2,40}$/;
 
+// נייד בלבד, נשמר בצורה המקומית 05XXXXXXXX (כך הבקשה מוצגת במסך האישור)
 export function normalisePhone(v) {
-  let d = String(v ?? "").replace(/\D/g, "");
-  if (d.startsWith("972")) d = "0" + d.slice(3);
-  return /^05\d{8}$/.test(d) ? d : "";
+  const n = normalizePhone(v);
+  return /^9725\d{8}$/.test(n) ? "0" + n.slice(3) : "";
 }
 
 // בדיקת הטופס. מחזיר { ok, data } או { ok:false, error } — בלי לגעת במסד
@@ -42,10 +43,7 @@ async function config(store, k) {
 }
 
 // הטלפון של הבעלים (סוד OWNER_PHONE ב-worker, לא בקוד) — בתחתית הטופס ובכרטיסים המודפסים
-const ownerDigits = (ownerPhone) => {
-  const d = String(ownerPhone || "").replace(/\D/g, "").replace(/^972/, "0");
-  return /^05\d{8}$/.test(d) ? d : "";
-};
+const ownerDigits = normalisePhone;
 const showPhone = (d) => `${d.slice(0, 3)}-${d.slice(3)}`;
 export function helpLine(ownerPhone) {
   const d = ownerDigits(ownerPhone);

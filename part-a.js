@@ -3663,13 +3663,6 @@ function st({
         createdAt: Oe(),
         processed: !0,
       }).catch((I) => console.warn("Reminder log not saved:", I));
-    },
-    C = async (d) => {
-      try {
-        await O(S(P, "players", d), { isActive: !1, endDate: E() });
-      } catch (A) {
-        setDashErr("העברה לארכיון נכשלה: " + A.message);
-      }
     };
   let [dashErr, setDashErr] = b(""),
     todayG = s.filter((d) => ee(d)),

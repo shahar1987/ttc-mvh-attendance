@@ -23,6 +23,8 @@ const opts = (now = 1_800_000_000_000) => ({ now, wa: null });
 assert.equal(normalisePhone("050.123.4567"), "0501234567");
 assert.equal(normalisePhone("+972501234567"), "0501234567");
 assert.equal(normalisePhone("04-1234567"), "", "לא נייד");
+assert.equal(normalisePhone("00972501234567"), "0501234567", "קידומת חו\"ל 00");
+assert.equal(normalisePhone("050-123"), "", "קצר מדי");
 
 const good = { k: CODE, child: "נועה כהן", parent: "דנה כהן", phone: "050-1234567", consent: true, ms: 9000, website: "" };
 assert.ok(validate(good, docs["joinConfig/main"]).ok);
