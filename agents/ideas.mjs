@@ -2,7 +2,7 @@
 //
 // Claude מקבל רק נתונים מצטברים (אחוזי נוכחות לפי קבוצה ויום, כמה בסכנת נשירה,
 // ממצאי בודק הבאגים) — בלי שמות ובלי טלפונים.
-import { readFileSync } from "node:fs";
+import { privateAttendanceStats, ideasAIRequest } from "./lib/privacy.mjs";
 import { firestore, loadAll, heartbeat, reportMissingKey } from "./lib/firebase.mjs";
 import { analyze, addDays, israelToday, onlyHeldTrainings } from "./lib/analysis.mjs";
 import { gemini } from "./lib/gemini.mjs";
@@ -19,14 +19,14 @@ if (!process.env.GEMINI_API_KEY && !process.env.ANTHROPIC_API_KEY) {
   process.exit(1);
 }
 // Gemini קודם; אם נחסם (403 תקרת הוצאה, 429) ויש ANTHROPIC_API_KEY — Claude, במקום ריצה אדומה כל ראשון
-const ask = async (system, user) => {
-  if (!process.env.GEMINI_API_KEY) return (await import("./lib/claude.mjs")).ask(system, user);
+const ask = async (request) => {
+  if (!process.env.GEMINI_API_KEY) return (await import("./lib/claude.mjs")).ask(request);
   try {
-    return await gemini(system, user);
+    return await gemini(request);
   } catch (e) {
     if (!process.env.ANTHROPIC_API_KEY) throw e;
     console.error(`gemini failed (${e.message}), falling back to Claude`);
-    return (await import("./lib/claude.mjs")).ask(system, user);
+    return (await import("./lib/claude.mjs")).ask(request);
   }
 };
 const today = israelToday();
@@ -39,51 +39,10 @@ const [players, groups, rawAttendance, cancellations] = await Promise.all([
 // חג / אימון שבוטל לא נספר — לא באחוזי הנוכחות ולא בסיכון הנשירה
 const attendance = onlyHeldTrainings(rawAttendance, cancellations, today);
 
-const pct = (recs) => (recs.length ? Math.round((100 * recs.filter((r) => r.status === "Present").length) / recs.length) : null);
-const recentFrom = addDays(today, -28);
-const WEEKDAYS = ["ראשון", "שני", "שלישי", "רביעי", "חמישי", "שישי", "שבת"];
-
-const byGroup = groups
-  .filter((g) => !g.deleted)
-  .map((g) => {
-    const recs = attendance.filter((a) => a.groupId === g.id);
-    return {
-      group: g.name,
-      activePlayers: players.filter((p) => p.groupId === g.id && p.isActive && !p.deleted).length,
-      attendancePctLast4Weeks: pct(recs.filter((a) => a.date >= recentFrom)),
-      attendancePctPrev8Weeks: pct(recs.filter((a) => a.date < recentFrom)),
-    };
-  });
-const byWeekday = WEEKDAYS.map((d, i) => ({
-  day: d,
-  attendancePct: pct(attendance.filter((a) => new Date(a.date + "T00:00:00Z").getUTCDay() === i)),
-})).filter((x) => x.attendancePct !== null);
-
 const report = analyze({ players, groups, attendance, cancellations, today });
-const bugs = ((await db.collection("agentReports").doc("bugs").get()).data() || {}).findings || [];
-const pastIdeas = ((await db.collection("agentReports").doc("ideas").get()).data() || {}).text || "";
-
-const stats = {
-  activePlayers: players.filter((p) => p.isActive && !p.deleted).length,
-  byGroup,
-  byWeekday,
-  dropoutRisk: report.summary,
-  openFindings: bugs.map((b) => b.text),
-};
-
-const system = `אתה יועץ למועדון טניס שולחן קהילתי קטן בצפון (ילדים, נוער, מבוגרים וקבוצת פרקינסון).
-יש למועדון אפליקציית נוכחות למאמנים ולמנהלת. אלה היכולות שלה היום:
-${readFileSync(new URL("../README.md", import.meta.url), "utf8").split("## התחברות")[0].slice(0, 2500)}
-
-כתוב בעברית, להודעת וואטסאפ אחת: בדיוק 3 רעיונות, כל אחד בשורה-שתיים, עם אימוג'י בתחילתו.
-כל רעיון נשען על נתון מהמספרים שתקבל ואומר מה לעשות השבוע. לפחות רעיון אחד לשימור שחקנים ולפחות אחד לאפליקציה.
-בלי הקדמה ובלי סיכום. אל תחזור על רעיונות מהשבוע שעבר.`;
-
-const text = await ask(
-  system,
-  `הנתונים של השבוע (JSON):\n${JSON.stringify(stats)}\n\nהרעיונות מהשבוע שעבר:\n${pastIdeas || "אין"}`,
-);
-
+const context={activePlayers:players.filter(p=>p.isActive&&!p.deleted).length,risk:report.summary};
+const stats=privateAttendanceStats(attendance,context);
+const text=await ask(ideasAIRequest(attendance,context));
 await db.collection("agentReports").doc("ideas").set({ date: today, createdAt: new Date().toISOString(), text, stats });
 await tellOwner(db, {
   agent: "ideas",

@@ -8,6 +8,7 @@ import { sensitiveDay } from "./lib/sensitive.mjs";
 import { weeklyReport } from "./insights.mjs";
 import { clubPage, CLUB_PHONE, SCHEDULE_SHEET } from "./lib/club.mjs";
 import { gemini } from "./lib/gemini.mjs";
+import { publicSchedule, marketingAIRequest } from "./lib/privacy.mjs";
 
 // תיוג באינסטגרם בלבד. בפייסבוק @ דרך ה-API נשאר טקסט מת — שם כותבים את השמות במילים.
 // המועצה והמתנ"ס תמיד; קריית שמונה וגליל עליון רק בפוסט על רמת כורזים.
@@ -106,10 +107,10 @@ async function performance(page) {
 }
 
 // Gemini כשיש מפתח (חינמי); אחרת Claude עם המפתח שכבר קיים בריפו (אותו מפתח של סוכן הרעיונות)
-async function draftsJson(system, user) {
+async function draftsJson(request) {
   if (process.env.GEMINI_API_KEY) {
     try {
-      return await gemini(system, user, { json: true });
+      return await gemini(request, { json: true });
     } catch (e) {
       // Gemini נחסם (תקרת הוצאה) — נופלים ל-Claude אם יש מפתח, כמו בסוכן הרעיונות
       if (!process.env.ANTHROPIC_API_KEY) throw e;
@@ -117,19 +118,9 @@ async function draftsJson(system, user) {
     }
   }
   const { ask } = await import("./lib/claude.mjs");
-  const t = await ask(system + "\nהחזר JSON בלבד, בלי גדרות קוד.", user);
+  const t = await ask(request);
   return JSON.parse(t.replace(/^```(json)?\s*|\s*```$/g, "").trim());
 }
-
-const SYSTEM = `את כותבת התוכן של מועדון טניס שולחן מבואות החרמון ע"ש רוני גלבוע (גליל עליון).
-קהל: הורים לילדים באזור — קריית שמונה, הקיבוצים והמושבים, דן, דפנה, רמת כורזים ודרום עמק החולה. גם מבוגרים וקבוצת פינג פונג פרקינסון.
-בקבוצת המתחילים ברמת כורזים חסרים ילדים — לתת לה דגש.
-כללים: עברית חמה ופשוטה, בלי סופרלטיבים ריקים ובלי ניסוחים שנשמעים כמו AI. 3-6 שורות, אימוג'י אחד-שניים.
-בלי @ ובלי האשטגים (התיוגים נוספים אוטומטית). בלי שורת קרדיט ובלי מספר טלפון (נוספים אוטומטית).
-כל פוסט מקדם אימון אחד מהאימונים של מחר שמופיעים ליד המועד שלו (training = המספר שלו ברשימה), ו"מחר" בטקסט = היום של האימון הזה.
-ימים, שעות ומקומות רק מהרשימה — לא להמציא ולא לשנות. שלושת הפוסטים שונים באופי (סיפור מהאימון, מידע מעשי, הזמנה לנסות וכו').
-לא לחזור על נושאים מהשבוע שעבר. להישען על מה שעבד בדף (תגובות ושיתופים).
-החזירי JSON בלבד: מערך באורך מספר המועדים, לכל מועד {"topic": "...", "text": "...", "training": 1, "image": "${PHOTO}" או "פלייר מהתבנית בלי תמונה"}. בלי תמונות AI.`;
 
 // טיוטה אחת מתשובת המודל: האימון רק מהרשימה של מחר, תמונה רק אמיתית או פלייר (בלי AI), תיוג לפי המקום
 export function draft(slot, o = {}) {
@@ -153,20 +144,17 @@ async function main() {
   }
   const today = israelToday();
   const sunday = addDays(today, -new Date(today + "T00:00:00Z").getUTCDay());
-  const live = await liveTrainings();
+  const candidate=await liveTrainings();
+  const validated=candidate?publicSchedule(candidate):null;
+  const live=validated&&Object.values(validated).some(x=>x.length)?validated:null;
   const slots = weekSlots(sunday, live || TRAININGS).filter((s) => s.date >= today);
   if (!slots.length) return console.log("no slots left this week");
   const doc = (n) => db.collection("agentReports").doc(n).get().then((d) => d.data() || {});
-  const [social, last, insights, bot] = await Promise.all([doc("social"), doc("content"), doc("insights"), doc("bot")]);
+  const [social, insights] = await Promise.all([doc("social"), doc("insights")]);
   // הנתונים היומיים (insights.mjs) כשיש; אחרת 15 הפוסטים האחרונים מהדף כמו קודם
   const fresh = insights.posts && Date.now() - new Date(insights.updatedAt) < 3 * 864e5;
   const perf = fresh ? insights.posts.map(({ platform, at, type, text, reach, likes, comments, shares, saves }) => ({ platform, at, type, text, reach, likes, comments, shares, saves })) : await performance(clubPage(social));
-  const rules = (bot.postRules || []).map((r) => r.rule);
-
-  const user = `המועדים והאימונים של מחר לכל מועד:\n${slots.map((s) => `${s.date} ${s.time} (יום ${DAYS[s.dow]}) — מחר: ${s.options.map((t, i) => `${i + 1}. ${training(t)}`).join(", ")}`).join("\n")}
-ביצועי הפוסטים האחרונים בדף: ${perf.length ? JSON.stringify(perf) : "אין נתונים (הדף עוד לא מחובר)"}
-הנושאים מהשבוע שעבר: ${(last.drafts || []).map((d) => d.topic).join(" | ") || "אין"}`;
-  const out = await draftsJson(rules.length ? `${SYSTEM}\nכללים קבועים שהבעלים אישר (גוברים על כל השאר):\n- ${rules.join("\n- ")}` : SYSTEM, user);
+  const out = await draftsJson(marketingAIRequest(slots, perf));
   const drafts = slots.map((s, i) => draft(s, out[i])).filter((d) => d.topic);
   if (!drafts.length) throw new Error("Gemini returned no drafts");
 

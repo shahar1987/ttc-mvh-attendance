@@ -53,62 +53,10 @@ export async function saveNoteFromCoach(m, store, wa, coach) {
 }
 
 // שיחה עם מדריך: היסטוריה נפרדת לכל מדריך (agentReports/coach_<id>), רק כלי הנוכחות של הקבוצות שלו
-export async function handleCoach(m, env, store, wa, coach, gemini) {
-  const path = `agentReports/coach_${coach.id}`;
-  let hist = [], dup = false;
-  await store.update(path, (cur) => {
-    hist = cur.history || [];
-    dup = (cur.seenIds || []).includes(m.id);
-    return dup ? null : { seenIds: [...(cur.seenIds || []), m.id].slice(-30) };
-  });
-  if (dup) return;
-  await typing(wa, m.id).catch(() => {});
-  const text = incomingText(m);
-  if (!text) return void (await sendText(wa, m.from, "אני מבינה כרגע רק הודעות טקסט 🙂"));
-
-  const all = makeTools({ env, store, wa, lastOwnerText: text, turn: m.id, coach });
-  const tools = {
-    ...Object.fromEntries(COACH_TOOLS.filter((n) => n !== "list_groups").map((n) => [n, all[n]])),
-    list_groups: async () => JSON.stringify(coach.groups.map((g) => g.name)),
-    session_note: async ({ text: note }) => (await addCoachNote(store, coach, note || text, m.id), "נשמר והועבר לשחר."),
-  };
-  const decls = [
-    ...TOOL_DEFS.filter((d) => COACH_TOOLS.includes(d.name)).map(({ name, description, input_schema: { additionalProperties, ...parameters } }) => ({ name, description, parameters })),
-    { name: "session_note", description: "שומר סיכום אימון שהמדריך כתב (איך היה, מה עבד, מה לשפר) כדי שיגיע לבעלים בדוח הבוקר", parameters: { type: "object", properties: { text: { type: "string" } }, required: ["text"] } },
-  ];
-  const contents = [...hist.map((h) => ({ role: h.role === "assistant" ? "model" : "user", parts: [{ text: h.text }] })), { role: "user", parts: [{ text }] }];
-  const today = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Jerusalem" });
-  let answer = "זה לקח יותר מדי צעדים. אפשר לנסח שוב בקצרה?";
-  for (let i = 0; i < 4; i++) {
-    const parts = await gemini(env, {
-      systemInstruction: { parts: [{ text: `${SYSTEM(coach)}\n\nהיום: ${today}` }] },
-      contents,
-      tools: [{ functionDeclarations: decls }],
-      generationConfig: { maxOutputTokens: 2048, temperature: 0.4 },
-    });
-    const calls = parts.filter((p) => p.functionCall);
-    if (!calls.length) {
-      answer = parts.map((p) => p.text || "").join("").trim() || "לא קיבלתי תשובה מהמודל, נסה שוב";
-      break;
-    }
-    contents.push({ role: "model", parts });
-    const results = await Promise.all(
-      calls.map(async ({ functionCall: { name, args } }) => {
-        let result;
-        try {
-          if (!tools[name]) throw new Error("אין לך הרשאה לכלי הזה");
-          result = String(await tools[name](args || {}));
-        } catch (e) {
-          result = `שגיאה: ${e.message}`;
-        }
-        return { functionResponse: { name, response: { result } } };
-      }),
-    );
-    contents.push({ role: "user", parts: results });
-  }
-  await sendText(wa, m.from, answer);
-  const at = new Date().toISOString();
-  await store.update(path, (cur) => ({ history: [...(cur.history || []), { role: "user", text, at }, { role: "assistant", text: answer, at }].slice(-12) }));
+export async function handleCoach(m, env, store, wa, coach){
+ const text=incomingText(m);
+ if(typeof text==="string"&&/^סיכום אימון:\s*\S/.test(text))return saveNoteFromCoach(m,store,wa,coach);
+ return sendText(wa,m.from,"מטעמי פרטיות, סימון נוכחות ודוחות מזוהים זמינים באפליקציית הנוכחות בלבד.");
 }
 
 // כלי לבעלים בלבד: להפעיל/לכבות את שולה למדריך. תמיד אישור דו-שלבי ("כן" בהודעה נפרדת).

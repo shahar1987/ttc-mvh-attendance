@@ -46,7 +46,10 @@ test("mirrorOwnerFeed כותב רק כשיש חדש", async () => {
   await pushOwnerFeed(store, { text: "תזכורת", key: "scheduled" });
   assert.match(await mirrorOwnerFeed(env, store, store.doc), /owner_feed: 1/);
   assert.equal(calls[0].key, FEED_KEY);
-  assert.equal(JSON.parse(calls[0].value)[0].text, "תזכורת");
+  const item = JSON.parse(calls[0].value)[0];
+  assert.equal(item.key, "tasks");
+  assert.equal(item.count, 1);
+  assert.notEqual(item.text, "תזכורת");
   assert.match(await mirrorOwnerFeed(env, store, store.doc), /nothing new/);
   assert.equal(calls.length, 1);
 });

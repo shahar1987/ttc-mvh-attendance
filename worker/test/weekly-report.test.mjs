@@ -15,15 +15,16 @@ const report = { at: "2026-12-11T09:30:00.000Z", date: "2026-12-11", status: "pe
 
 test("גרסה חדשה נכתבת ל-weekly_report ומסומנת", async () => {
   const env = fakeEnv(), store = fakeStore();
-  assert.equal(await mirrorWeekly(env, store, { weeklyReport: report }), "weekly_report: pending");
+  assert.equal(await mirrorWeekly(env, store, { weeklyReport: report }), "weekly_report: privacy summary");
   assert.equal(env.calls[0].op, "set");
   assert.equal(env.calls[0].key, WEEKLY_KEY);
-  assert.deepEqual(JSON.parse(env.calls[0].value).delivery, { sent: 0, left: 3 });
-  assert.deepEqual(store.merged, [["agentReports/bot", { weeklyMirrored: report.at }]]);
+  assert.equal(JSON.parse(env.calls[0].value).status, "available-in-app");
+  assert.equal(JSON.parse(env.calls[0].value).delivery, undefined);
+  assert.deepEqual(store.merged, [["agentReports/bot", { weeklyMirrored: "privacy-v2:"+report.at }]]);
 });
 test("אותה גרסה לא נכתבת שוב", async () => {
   const env = fakeEnv(), store = fakeStore();
-  await mirrorWeekly(env, store, { weeklyReport: report, weeklyMirrored: report.at });
+  await mirrorWeekly(env, store, { weeklyReport: report, weeklyMirrored: "privacy-v2:"+report.at });
   assert.equal(env.calls.length, 0);
   assert.equal(store.merged.length, 0);
 });
