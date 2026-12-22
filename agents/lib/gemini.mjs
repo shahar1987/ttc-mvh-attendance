@@ -1,5 +1,7 @@
 // קריאה אחת ל-Gemini (המפתח החינמי שקיים ב-GitHub). json=true מחזיר אובייקט מפוענח, אחרת טקסט.
-export async function gemini(system, user, { json = false, temperature = 0.8 } = {}) {
+import { requireApprovedAIRequest } from "./privacy.mjs";
+export async function gemini(request, { json = false, temperature = 0.8 } = {}) {
+  const { system, user } = requireApprovedAIRequest(request);
   let err;
   for (const model of ["gemini-flash-latest", "gemini-flash-lite-latest"]) {
     const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {

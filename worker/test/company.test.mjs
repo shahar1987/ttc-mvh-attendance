@@ -19,7 +19,8 @@ assert.deepEqual(appHistory("x"), []);
 // דוחות: מה שהסוכנים שלחו בשבוע האחרון, לפי זמן
 const now = Date.parse("2026-11-15T12:00:00Z");
 const r = await reports({}, fake({ "agentReports/bot": { outbox: { scan: { at: "2026-11-15T05:00:00Z", text: "דוח בוקר" }, ideas: { at: "2026-11-01T05:00:00Z", text: "ישן" }, bugcheck: { at: "2026-11-14T05:00:00Z", text: "באגים" }, bad: { at: "2026-11-15T05:00:00Z" } } } }), now);
-assert.deepEqual(r.map((x) => x.agent), ["bugcheck", "scan"]);
+assert.deepEqual(r.map((x) => x.agent), ["technical", "attendance"]);
+assert.ok(r.every(x=>x.text === "דוח מזוהה זמין במערכת הנוכחות בלבד."));
 
 // תשובת קלוד לבקשה מהאפליקציה חוזרת לאפליקציה ולא לוואטסאפ
 const KEY = "k1";

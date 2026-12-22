@@ -15,10 +15,11 @@ test("owner scope, aggregate only, single reply and independent delivery",async(
  assert.equal(isGoogleRequest("מה ביומן שלי"),true);
  assert.equal(isGoogleRequest("פרסום שבועי"),false);
  const data=await (await call(req())).json();
- assert.equal(data.alerts.length,0);assert.equal(data.requests.length,1);
+ assert.ok(!JSON.stringify(data.alerts).includes("hidden"));assert.equal(data.requests.length,0);
  assert.equal((await call(req(null,"?days=32"))).status,400);
- const totals=await (await call(req(null,"?days=7"))).json();
- assert.equal(totals.totals[0].Present,1);assert.ok(!JSON.stringify(totals).includes("PRIVATE"));
+ assert.equal((await call(req(null,"?days=7"))).status,400);
+ const totals=await (await call(req(null,"?days=28"))).json();
+ assert.deepEqual(totals.aggregate,{suppressed:true});assert.ok(!JSON.stringify(totals).includes("PRIVATE"));
  let sent=0,feed=0;
  const realFetch=globalThis.fetch;
  try{
@@ -33,18 +34,18 @@ test("owner scope, aggregate only, single reply and independent delivery",async(
  }finally{globalThis.fetch=realFetch;setOwnerFeed(null)}
 });
 
-test("Google requests leave the old queue, other requests stay separate",async()=>{
+test("Remote requests are explicitly disabled and never queued",async()=>{
  const {makeInboxTools,inboxRoute}=await import("../src/inbox.js");
  const docs=[];
  const store={get:async()=>({}),merge:async(id,value)=>docs.push({id:id.split("/")[1],...value}),where:async()=>docs};
  const question="מה יש לי מחר בבוקר";
  const tools=makeInboxTools({env,store,lastOwnerText:question});
- assert.match(await tools.ask_claude({request:question,google:true}),/Codex/);
- assert.equal(docs[0].handler,"codex");
+ assert.match(await tools.ask_claude({request:question,google:true}),/מטעמי פרטיות/);
+ assert.equal(docs.length,0);
  const old=await inboxRoute(new Request("https://test/inbox?k=test"),{INBOX_KEY_SHA256:await sha256("test")},store,wa);
  assert.deepEqual(await old.json(),[]);
- docs.push({...docs[0],id:"ask_other",handler:null});
+ docs.push({id:"ask_other",handler:null,request:"PRIVATE"});
  const data=await (await codexRoute(req(),env,store,wa)).json();
- assert.equal(data.requests.length,1);
- assert.equal(data.requests[0].request,question);
+ assert.deepEqual(data.requests,[]);
+ assert.ok(!JSON.stringify(data).includes("PRIVATE"));
 });

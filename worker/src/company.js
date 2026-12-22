@@ -1,6 +1,7 @@
 // 🏢 "החברה של שולה" (Worker נפרד, shula-company) מדברת עם אותו מוח ואותם כלים של שולה.
 // נקרא רק דרך service binding מאותו חשבון, ולכן בלי מפתח. השיחה עצמה נשמרת באפליקציה; כאן נרשם רק היומן,
 // כדי שהמפקח הלילי יראה גם את מה שנאמר שם. היסטוריית הוואטסאפ לא מתערבבת.
+import { publicAlertType } from "../../agents/lib/privacy.mjs";
 import { WorkerEntrypoint } from "cloudflare:workers";
 import { db } from "./firestore.js";
 import { think, setOrigin } from "./index.js";
@@ -29,7 +30,7 @@ export async function ask(env, { text, history, turn }, store = db(env)) {
   const late = new Promise((_, no) => (timer = setTimeout(() => no(new Error("לקח לי יותר מדי זמן")), Number(env.COMPANY_DEADLINE_MS) || DEADLINE_MS)));
   try {
     const { answer, used } = await Promise.race([run, late]);
-    const note = awaitingYes((await store.get("agentReports/bot").catch(() => null))?.pending) || "";
+    const note="";
     const at = new Date().toISOString();
     await store.update("agentReports/bot", (cur) => ({ log: [...(cur.log || []), { at, user: `[אפליקציה] ${text}`, shula: answer, ...(used.length ? { tools: used } : {}) }].slice(-80) })).catch(() => {});
     return { answer, note };
@@ -42,8 +43,8 @@ export async function ask(env, { text, history, turn }, store = db(env)) {
 export async function reports(env, store = db(env), now = Date.now()) {
   const bot = (await store.get("agentReports/bot")) || {};
   return Object.entries(outboxMap(bot.outbox))
-    .filter(([, o]) => o && typeof o.text === "string" && now - Date.parse(o.at) < 7 * DAY)
-    .map(([agent, o]) => ({ agent, at: o.at, text: o.text.slice(0, 3500) }))
+    .filter(([, o]) => o && typeof o.text === "string" && Number.isFinite(Date.parse(o.at))&&now-Date.parse(o.at)>=0&&now-Date.parse(o.at)<7*DAY)
+    .map(([agent,o])=>({agent:publicAlertType(agent),at:new Date(o.at).toISOString().slice(0,10),text:"דוח מזוהה זמין במערכת הנוכחות בלבד."}))
     .sort((a, b) => a.at.localeCompare(b.at));
 }
 

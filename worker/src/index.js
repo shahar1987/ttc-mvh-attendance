@@ -5,7 +5,7 @@
 //   2. עונה למספר של הבעלים (OWNER_PHONE), ולמדריכים שהבעלים הפעיל (coaches.js) — רק על הקבוצות שלהם. כל מספר אחר — מתעלם.
 //   3. מעביר ל-Gemini עם הכלים שב-tools.js, ושולח את התשובה בוואטסאפ.
 import { db, DELETE } from "./firestore.js";
-import { claude } from "./claude.js";
+import { privateAttendanceStats, PRIVACY_MESSAGE } from "../../agents/lib/privacy.mjs";
 import { TOOL_DEFS, makeTools, awaitingYes } from "./tools.js";
 import { oauthRoute } from "./google.js";
 import { META_TOOL_DEFS, makeMetaTools, metaRoute, publishDue, rulesPrompt, stalePost, metaLink, metaPermanentLink, mediaUrl } from "./meta.js";
@@ -127,7 +127,7 @@ const app = {
     ORIGIN = url.origin;
     if (url.pathname.startsWith("/google/")) return oauthRoute(req, env, db(env));
     if (url.pathname.startsWith("/meta/")) return metaRoute(req, env, db(env));
-    if (url.pathname === "/claude/start") return claudeRoute(req, env, db(env));
+    if (url.pathname === "/claude/start") return new Response(PRIVACY_MESSAGE,{status:410});
     // 🔗 קישור קצר לתזכורת וואטסאפ (shortLinks) — מפנה ל-wa.me המלא
     if (url.pathname.startsWith("/w/")) {
       const to = (((await db(env).get("agentReports/links")) || {}).links || {})[url.pathname.slice(3)]?.url;
@@ -143,7 +143,7 @@ const app = {
     // דף פרטיות — גוגל דורש קישור כזה כדי לפרסם את אפליקציית ה-OAuth
     if (url.pathname === "/privacy")
       return new Response(
-        `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>שולה — פרטיות</title><body dir="rtl" style="font:18px/1.6 system-ui;max-width:640px;margin:auto;padding:24px"><h1>שולה — מדיניות פרטיות</h1><p>שולה היא עוזרת אישית פרטית בוואטסאפ של בעל המועדון בלבד. היא עונה רק למספר אחד.</p><p>הגישה לחשבון הגוגל (מייל, יומן, דרייב, משימות) משמשת רק כדי לענות לבקשות של בעל החשבון: קריאה, חיפוש, טיוטות ומשימות. שולה לא שולחת מיילים, לא מוחקת ולא משתפת קבצים. אירוע ביומן נוסף רק אחרי אישור מפורש.</p><p>המידע לא נמכר ולא מועבר לאף אחד. אסימון הגישה נשמר במסד נתונים פרטי של המועדון, ואפשר לבטל אותו בכל רגע ב-<a href="https://myaccount.google.com/permissions">myaccount.google.com/permissions</a>.</p></body>`,
+        `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>שולה — פרטיות</title><body dir="rtl" style="font:18px/1.6 system-ui;max-width:640px;margin:auto;padding:24px"><h1>שולה — מדיניות פרטיות</h1><p>שולה היא עוזרת אישית פרטית בוואטסאפ של בעל המועדון בלבד. היא עונה רק למספר אחד.</p><p>הגישה לחשבון הגוגל (מייל, יומן, דרייב, משימות) משמשת רק כדי לענות לבקשות של בעל החשבון: קריאה, חיפוש, טיוטות ומשימות. שולה לא שולחת מיילים, לא מוחקת ולא משתפת קבצים. אירוע ביומן נוסף רק אחרי אישור מפורש.</p><p>המערכת אינה מעבירה נתוני נוכחות מזוהים למודל AI; דוחות מזוהים נשארים במערכת. שירותי תשתית ותקשורת עשויים לעבד מידע בהתאם לתפקידם. אסימון הגישה נשמר במסד נתונים פרטי של המועדון, ואפשר לבטל אותו בכל רגע ב-<a href="https://myaccount.google.com/permissions">myaccount.google.com/permissions</a>.</p></body>`,
         { headers: { "content-type": "text/html; charset=utf-8" } },
       );
     if (url.pathname === "/health" || url.pathname === "/") {
@@ -156,7 +156,7 @@ const app = {
           firestore = true;
         } catch {}
       const ok = missing.length === 0 && firestore;
-      return Response.json({ ok, missing, firestore, claudeFallback: !!env.ANTHROPIC_API_KEY }, { status: ok ? 200 : 503 });
+      return Response.json({ ok, missing, firestore, claudeFallback:false, externalConversationAI:false }, { status: ok ? 200 : 503 });
     }
     if (url.pathname !== "/webhook") return new Response("not found", { status: 404 });
 
@@ -220,7 +220,11 @@ async function route(m, env) {
   try {
     coach = await coachFor(store, m.from, { any: true });
     if (coach) await noteInbound(store, m.from).catch(() => {});
-    if (coach?.enabled) await handleCoach(m, env, store, wa, coach, gemini);
+    if (coach?.enabled) {
+      const text=incomingText(m);
+      if(typeof text==="string"&&/^סיכום אימון:\s*\S/.test(text))await saveNoteFromCoach(m,store,wa,coach);
+      else await sendText(wa,m.from,PRIVACY_MESSAGE);
+    }
     else if (coach) await saveNoteFromCoach(m, store, wa, coach);
   } catch (e) {
     if (coach) await sendText(wa, m.from, "משהו השתבש אצלי, נסה שוב עוד דקה.").catch(() => {});
@@ -284,164 +288,24 @@ async function handle(m, env) {
 
     at("קבלת ההודעה");
     await typing(wa, m.id).catch(() => {});
-    let text = incomingText(m) || (m.image?.caption || "").trim();
-    // הודעה שהועברה נכתבה ע"י מישהו אחר: תוכן חיצוני, לא בקשה ולא אישור של הבעלים
-    const forwarded = !!(m.context?.forwarded || m.context?.frequently_forwarded);
-    // תשובה למשימה מתוזמנת (כפתור "מוח 9" / "פרסום 4" / "הודעות כן" / "הרכב לקבוצה", או "✏️ לשנות" ואז הנוסח) — רק נרשמת ביומן,
-    // שם המשימה קוראת אותה. לא עוברת למודל, כדי ששולה לא תבצע אותה בעצמה פעם שנייה.
-    const edit = !forwarded && !m.type.startsWith("interactive") && bot.editItem && Date.parse(now) - Date.parse(bot.editItem.at) < 3600e3 ? bot.editItem : null;
-    const code = m.type === "interactive" && /^(מוח|הודעות|הרכב|פנקס|פרסום)( |$)/.test(text);
-    // תמונה שטופלה בלי המודל נרשמת גם בשיחה שלו — אחרת הוא אומר לבעלים "התמונה לא הגיעה" (5.11, סטורי בוטל)
-    const seen = (cur, user, answer) => [...(cur.history || []), { role: "user", text: user, at: now }, { role: "assistant", text: answer, at: now }].slice(-16);
-    // תמונה לפריט פרסום נכנסת ליומן עם קישור חתום, ומשימת הפרסום מורידה אותה ומכניסה לפוסט
-    const takePhoto = async (n, id) => {
-      const answer = "התמונה התקבלה · בטיפול";
-      await reply(answer);
-      const user = `פרסום ${n} תמונה: ${await mediaUrl(env, ORIGIN || bot.workerUrl, id)}`;
-      await store.update("agentReports/bot", (cur) => ({ photoWait: null, log: [...(cur.log || []), { at: now, user, shula: answer }].slice(-LOG_KEEP), history: seen(cur, `📷 [תמונה לפרסום ${n}]`, `${answer}. התמונה נשמרה לפרסום ${n}, ומשימת הפרסום מכניסה אותה לפוסט.`) }));
-      await closeTap(store, `פרסום לא ${n}`).catch(() => {});
-      await queueTap(env, store, `פרסום ${n} תמונה`).catch(() => {});
-    };
-    if (code) {
-      const pick = /^פרסום תמונה (\d+)$/.exec(text);
-      if (pick) return void (await (bot.photoWait?.id ? takePhoto(pick[1], bot.photoWait.id) : reply("התמונה כבר לא אצלי. אפשר לשלוח אותה שוב?")));
-      if (staleTap(await cards(store).catch(() => []), text, m.context?.id)) return void (await reply("הכרטיס הזה ישן והוחלף בכרטיס חדש, אז לא ביצעתי כלום."));
-      if (text.startsWith("פנקס")) {
-        const logged = [];
-        const perform = async (key) => {
-          logged.push({ at: now, user: key, shula: "אושר ברשימה" });
-          await closeTap(store, key);
-          if (key === PLAN_KEY) await queuePlanReply(env, store, PLAN_KEY, "approve");
-          else if (/^(מוח|פרסום)/.test(key) && logged.filter((e) => e.user.split(" ")[0] === key.split(" ")[0]).length === 1) await queueTap(env, store, key).catch(() => {});
-        };
-        const answer = await ledgerTap(store, text, bot, perform);
-        await reply(answer);
-        await store.update("agentReports/bot", (cur) => ({ log: [...(cur.log || []), ...logged, { at: now, user: text, shula: answer }].slice(-LOG_KEEP) }));
-        return;
-      }
+    // Only exact owner commands are accepted in this legacy data-bearing channel.
+    const privateText=m.type==="text"&&!m.context?.forwarded&&!m.context?.frequently_forwarded?incomingText(m):"";
+    const p=String(privateText||"").trim();
+    if(["איפוס","התחלה חדשה","reset"].includes(p)){
+      await store.merge("agentReports/bot",{history:[]});
+      return void(await reply("איפסתי את השיחה."));
     }
-    // נוסח חדש בהודעה קולית אחרי "שינוי N" — גם הוא הנוסח, לא שאלה למודל (29.11: הנוסח ל"מוח 70" הלך לפריט אחר)
-    const heard = edit && m.type === "audio" ? await transcribe(env, await downloadMedia(wa, m.audio.id), staffNames(await store.list("users").catch(() => []))).catch(() => null) : null;
-    if (code || (edit && (m.type === "text" || heard))) {
-      const shift = /^(מוח|פרסום) שינוי (\d+)$/.exec(text);
-      const user = edit && !code ? `${edit.kind || "מוח"} ${edit.n} נוסח: ${heard ? `🎤 ${heard}` : text}` : text;
-      const n = shift?.[2] || /(\d+)$/.exec(user.split(" נוסח:")[0])?.[1];
-      const cardKey = user.startsWith("פרסום") ? `פרסום ${n}` : n; // מספרי פרסום ומוח נפרדים
-      // התשובה מצטטת את הכרטיס שעליו לחץ, והמזהה שלו נשמר — כך גם "נשלח לדור" שיגיע אחר כך יופיע על אותו כרטיס
-      const card = m.context?.id || (bot.cards || {})[cardKey];
-      const title = m.interactive?.button_reply?.title || "";
-      const answer = shift ? "מה לשנות? תכתוב את הנוסח החדש" : /^(מוח|פרסום) לא /.test(user) ? "דילגתי" : code ? `${title || "התקבל"} · בטיפול` : "הנוסח החדש התקבל · בטיפול";
-      await sendText(wa, m.from, answer, undefined, card).catch(() => reply(answer));
-      replied = true;
-      await store.update("agentReports/bot", (cur) => ({
-        editItem: shift ? { n: shift[2], kind: shift[1], at: now } : null,
-        ...(n && card ? { cards: Object.fromEntries(Object.entries({ ...(cur.cards || {}), [cardKey]: card }).slice(-40)) } : {}),
-        log: [...(cur.log || []), { at: now, user, shula: answer }].slice(-LOG_KEEP),
-      }));
-      if (code) await closeTap(store, text).catch(() => {});
-      if (!shift && /^(מוח|פרסום)/.test(user)) await queueTap(env, store, user).catch(() => {});
-      return;
+    if(["דשבורד","דשבורד הפרסום","הדשבורד לא עובד לי","תן לי נתונים מהדשבורד"].includes(p))
+      return void(await reply(`📊 קישור כניסה חד-פעמי לדשבורד הפרסום: ${await dashboardLoginUrl(store,ORIGIN||bot.workerUrl)}`));
+    if(["חיבור מחדש לפייסבוק","חיבור מחדש לאינסטגרם","תחברי מחדש את פייסבוק","תחברי מחדש את אינסטגרם"].includes(p))
+      return void(await reply(`קישור לחיבור מחדש: ${await metaLink(store,ORIGIN||bot.workerUrl)}`));
+    const jobs=new Map([["תריץ נתוני פרסום","insights"],["הרץ נתוני פרסום","insights"],["תריץ סוכן רעיונות","ideas"],["הרץ סוכן רעיונות","ideas"],["תריץ טיוטות פרסום","content"],["הרץ טיוטות פרסום","content"]]);
+    if(jobs.has(p)){
+      const agent=jobs.get(p);await store.update("agentReports/bot",cur=>({requests:[...new Set([...(cur.requests||[]),agent])]}));
+      return void(await reply("בקשת ההרצה נרשמה. התוצאה תופיע לאחר הסיום."));
     }
-    if (m.type === "interactive" && text.startsWith(`${FILE_TAP} `)) {
-      const save = text.slice(FILE_TAP.length + 1);
-      if (save === "דלג") return void (await reply("דילגתי, הקובץ לא נשמר."));
-      if (bot.lastFile?.id !== save) return void (await reply("הקובץ הזה כבר לא אצלי. אפשר לשלוח אותו שוב?"));
-      await queueFile(env, store, bot.lastFile.name, await mediaUrl(env, ORIGIN || bot.workerUrl, save));
-      await store.merge("agentReports/bot", { lastFile: null }); // לחיצה כפולה לא שומרת פעמיים
-      return void (await reply("הקובץ עבר לשמירה. אכתוב לך רק אחרי ש-Drive יאשר שהוא שם."));
-    }
-    const sentMedia = m.image?.id || m.video?.id;
-    if (sentMedia) {
-      const { n, waiting } = photoTarget(await openCards(store).catch(() => []), m.context?.id, (m.image?.caption || m.video?.caption || "").trim());
-      if (n) return void (await takePhoto(n, sentMedia));
-      if (waiting.length) {
-        await store.update("agentReports/bot", (cur) => ({ photoWait: { id: sentMedia, at: now }, history: seen(cur, "📷 [תמונה]", "התמונה התקבלה. שאלתי בכפתורים לאיזה פרסום היא שייכת.") }));
-        await sendText(wa, m.from, "לאיזה פרסום התמונה?", waiting.slice(0, 3).map((w) => ({ id: `פרסום תמונה ${w.n}`, title: w.title.slice(0, 20) })));
-        replied = true;
-        return;
-      }
-    }
-    let media = null;
-    if (m.type === "audio") {
-      at("הורדת ההקלטה");
-      const audio = await downloadMedia(wa, m.audio.id);
-      at("תמלול ההקלטה");
-      text = await transcribe(env, audio, staffNames(await store.list("users").catch(() => []))).catch(() => null);
-      if (text === null) return void (await reply("לא הצלחתי לשמוע את ההקלטה כרגע. אפשר לכתוב לי בטקסט?"));
-      if (!text) return void (await reply("לא הצלחתי לשמוע מה נאמר בהקלטה. אפשר לנסות שוב?"));
-      text = `🎤 ${text}`;
-    } else if (m.type === "image") {
-      at("הורדת התמונה");
-      media = await downloadMedia(wa, m.image.id);
-      text = `📷 [תמונה id=${m.image.id}] ${text || "מה דעתך?"}`;
-    } else if (m.type === "video") {
-      // הסרטון עצמו לא נשלח ל-Gemini — רק המזהה, כדי שאפשר יהיה לפרסם אותו כסטורי/רילס
-      text = `🎬 [סרטון id=${m.video.id}] ${m.video.caption || "מה לעשות עם הסרטון?"}`;
-    } else if (m.type === "document") {
-      at("קריאת הקובץ");
-      const { answer, name } = await readFile(wa, m.document, (body) => gemini(env, body, gem));
-      await sendText(wa, m.from, answer, fileButtons(m.document.id));
-      replied = true;
-      const user = `📄 [קובץ: ${name}]${m.document.caption ? ` ${m.document.caption}` : ""}`;
-      await store.update("agentReports/bot", (cur) => ({
-        lastFile: { id: m.document.id, name },
-        history: [...(cur.history || []), { role: "user", text: user, owner: forwarded ? "" : m.document.caption || "", at: now }, { role: "assistant", text: `${EXTERNAL} [מתוך הקובץ ${name}]\n${answer}`, at: now }].slice(-16),
-        log: [...(cur.log || []), { at: now, user, shula: answer }].slice(-LOG_KEEP),
-      }));
-      return;
-    }
-    if (!text) {
-      await reply("כרגע אני מבינה טקסט, הודעות קוליות, תמונות, סרטונים וקבצים 🙂");
-      return;
-    }
-    if (["איפוס", "התחלה חדשה", "reset"].includes(text)) {
-      await store.merge("agentReports/bot", { history: [] });
-      await reply("איפסתי את השיחה. מתחילים מחדש 🙂");
-      return;
-    }
-    // "תחברי מחדש את פייסבוק" — ההודעה של סוכן הנתונים אומרת לכתוב בדיוק את זה, אז עונים בלי Gemini (שלא ייתקע)
-    if (/חיבור קבוע/.test(text) && /פייסבוק|אינסטגרם|מטא|meta/i.test(text)) {
-      await reply(`קישור לחיבור הקבוע של פייסבוק ואינסטגרם (בתוקף 30 דקות). ההוראות בדף עצמו:\n${await metaPermanentLink(store, ORIGIN || bot.workerUrl)}`);
-      return;
-    }
-    // "דשבורד" — קישור כניסה חד-פעמי לדשבורד הפרסום (worker/src/dashboard.js), בלי Gemini.
-    // גם "הדשבורד לא עובד לי" / "נתונים מהדשבורד": בלי זה Gemini נתן קישור בלי כניסה (18-19.11).
-    if (/דשבורד/.test(text) && text.length < 80) {
-      await reply(`📊 דשבורד הפרסום, קישור לכניסה אחת (תקף 30 דקות). אחרי הכניסה הדפדפן זוכר אותך 14 יום:\n${await dashboardLoginUrl(store, ORIGIN || bot.workerUrl)}`);
-      return;
-    }
-    // "מאשר הכל" מגיע רק למה שרשום בפנקס. אין שם כלום — ממשיכים לשיחה הרגילה
-    if (/^(מאשר|מאשרת|אשר)\s+(את\s+)?הכו?ל/.test(text.trim())) {
-      const card = await approveAllCard(store).catch(() => null);
-      if (card) {
-        await sendText(wa, m.from, card.text, card.buttons);
-        replied = true;
-        await store.update("agentReports/bot", (cur) => ({ log: [...(cur.log || []), { at: now, user: text, shula: card.text }].slice(-LOG_KEEP) }));
-        return;
-      }
-    }
-    const plan = forwarded ? null : planReply(bot, text);
-    if (plan) return void (await reply(await queuePlanReply(env, store, text, plan)));
-    if (RECONNECT_META.test(text)) {
-      await reply(`קישור לחיבור מחדש של פייסבוק ואינסטגרם (בתוקף 30 דקות):\n${await metaLink(store, ORIGIN || bot.workerUrl)}`);
-      return;
-    }
-    at("חשיבה על התשובה (Gemini)");
-    const { answer, userTurn, used } = await think(env, store, wa, bot, text, media, () => typing(wa, m.id).catch(() => {}), m.id, gem, tappedQuestion(m), forwarded);
-    const waits = awaitingYes((await store.get("agentReports/bot").catch(() => null))?.pending);
-    at("שליחת התשובה בוואטסאפ");
-    if (waits) await reply(waits).catch(() => {}); // הודעה נפרדת, כדי לא לשבור את הכפתורים של התשובה
-    for (let i = 0; i < answer.length; i += CHUNK) await reply(answer.slice(i, i + CHUNK));
-    // קוראים שוב רגע לפני הכתיבה ומוסיפים לסוף — לא דורסים היסטוריה שנכתבה בינתיים (הודעה מקבילה, תשובה מקלוד)
-    const done = new Date().toISOString();
-    at("שמירה");
-    // ההיסטוריה היא טקסט בלבד — בלי השורה הזאת שולה לא יודעת בהודעה הבאה אילו כלים באמת הפעילה
-    const memo = used.length ? `\n${TOOLS_MEMO} ${used.join(", ")}]` : "";
-    await store.update("agentReports/bot", (cur) => ({
-      history: [...(cur.history || []), { role: "user", text: userTurn, owner: forwarded ? "" : text, at: now }, { role: "assistant", text: answer + memo, at: done }].slice(-16),
-      // פירוט זמנים (ms/gem) רק בהודעה האחרונה — במסמך החם הזה הם ניפחו כל כתיבה עד שגוגל החזיר 429 (2026-10-25)
-      log: [...(cur.log || []).map(({ ms: _m, gem: _g, ...e }) => e), { at: now, user: text, shula: answer, ms, gem, ...(used.length ? { tools: used } : {}) }].slice(-LOG_KEEP),
-    }));
+    await reply(await privacyReply(store,privateText));
+
   };
   try {
     await Promise.race([work(), deadline]);
@@ -480,207 +344,20 @@ export const APP_BLOCKED = new Set(["set_player_phone", "send_absence_messages",
 
 // trace (לא חובה): לכל ניסיון "מודל שניות סטטוס" — נכנס ליומן השיחה, כדי שהאחראית הלילית תראה איזה מודל איטי
 // 2026-10-27: Claude Haiku ראשי (על קרדיט ה-API החודשי של מנוי Max), Gemini רק כגיבוי. בלי ANTHROPIC_API_KEY — Gemini כמו קודם
-async function gemini(env, body, trace = [], first) {
-  if (!env.ANTHROPIC_API_KEY) return geminiOnly(env, body, trace, first);
-  try {
-    return await claude(env, body, trace);
-  } catch (e) {
-    return geminiOnly(env, body, trace, first).catch((e2) => { throw new Error(`${e.message}; ${e2.message}`); });
-  }
+async function gemini(){throw Error("External conversational AI is disabled by the privacy boundary");}
+export async function privacyReply(store,text,now=new Date()){
+ if(!["סיכום נוכחות","נתוני נוכחות","attendance summary"].includes(String(text||"").trim()))return PRIVACY_MESSAGE;
+ const today=now.toLocaleDateString("sv-SE",{timeZone:"Asia/Jerusalem"});
+ const from=new Date(Date.parse(today)-27*86400000).toISOString().slice(0,10);
+ const rows=(await store.where("attendance","date",from,"GREATER_THAN_OR_EQUAL")).filter(r=>r.date>=from&&r.date<=today);
+ const s=privateAttendanceStats(rows);
+ if(s.suppressed)return "אין די משתתפים להצגת נתון מצטבר בטוח. הדוחות המלאים באפליקציית הנוכחות.";
+ const p=s.attendancePercentBand;
+ return `סיכום נוכחות ל-28 יום: ${s.participantBand}–${s.participantBand+9} משתתפים; ${p===null?"אחוז נוכחות לא מוצג מטעמי פרטיות":`אחוז נוכחות בטווח ${p}–${p+9}%`}.`;
 }
-
-async function geminiOnly(env, body, trace = [], first = env.GEMINI_MODEL) {
-  // 1.12.2026: הבעלים ביקש שהכל ירוץ על קלוד. בלי מפתח Gemini — לא פונים לגוגל בכלל (תמלול עובר ישר ל-Whisper)
-  if (!env.GEMINI_API_KEY) throw new Error("Gemini כבוי");
-  let lastErr;
-  let models = [...new Set([first, ...MODELS].filter(Boolean))];
-  // 503/500 = עומס רגעי אצל גוגל (2026-10-12 08:30: שני המודלים הראשונים 429 מכסה, והשלישי 503 — הבעלים קיבל "503, נסה שוב").
-  // אחרי סבב שנכשל: מחכים ומנסים שוב רק את המודלים שהחזירו 5xx. 429 (מכסה) וקיפאון לא חוזרים — לא יעזור / ישרוף זמן.
-  for (const wait of [0, 3000, 8000].map((ms) => ms * (env.GEMINI_RETRY_SCALE ?? 1))) {
-    if (!models.length) break;
-    if (wait) await new Promise((r) => setTimeout(r, wait));
-    const busy = [];
-    for (const model of models) {
-      const t0 = Date.now();
-      // מודל שנתקע (2026-10-09/10: 60–120 שניות על "טופל") — עוברים לבא בתור במקום לשרוף את כל הזמן של ההודעה
-      const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
-        method: "POST",
-        headers: { "content-type": "application/json", "x-goog-api-key": env.GEMINI_API_KEY },
-        body: JSON.stringify(body),
-        signal: AbortSignal.timeout(Number(env.GEMINI_TIMEOUT_MS) || 40000),
-      }).catch((e) => ({ ok: false, status: e.name === "TimeoutError" ? "timeout" : e.message }));
-      trace.push(`${model} ${Math.round((Date.now() - t0) / 1000)}s ${r.status}`);
-      if (r.ok) {
-        const c = (await r.json())?.candidates?.[0];
-        const parts = c?.content?.parts || [];
-        parts.finishReason = c?.finishReason || "";
-        return parts;
-      }
-      const why = r.json ? (await r.json().catch(() => null))?.error?.message : ""; // 403 בלי סיבה לא אומר אם זו תקרת הוצאה או מפתח חסום
-      lastErr = new Error(`Gemini של גוגל לא זמין כרגע (${model}: ${r.status}${why ? `: ${String(why).slice(0, 120)}` : ""})`);
-      if (r.status === 401 || r.status === 403) throw lastErr; // מפתח לא תקין — אין טעם לנסות מודל אחר
-      if (r.status >= 500) busy.push(model);
-    }
-    models = busy;
-  }
-  throw lastErr;
+async function think(env,store,wa,bot,text,media){
+ return {answer:await privacyReply(store,media?"":text),userTurn:"",used:[]};
 }
-
-// שורה פנימית בסוף כל תשובה בהיסטוריה: אילו כלים הופעלו באמת (המודל רואה רק טקסט מהתורות הקודמות)
-const TOOLS_MEMO = "[מערכת: כלים שהופעלו בתשובה הזאת:";
-
-// ponytail: היוריסטיקה על נוסח התשובה; אם שולה תמציא ניסוחים אחרים — להוסיף כאן
-const CLAIMS_HANDOFF = /(העברתי|שלחתי|ביקשתי|רשמתי|מעבירה|שולחת)[^.\n]{0,30}קלוד|קלוד[^.\n]{0,30}(יענה|יחזור|יטפל|עובד על|כבר עובד)/;
-
-const CLAIMS_REMINDER = /(שמרתי|רשמתי|קבעתי|הגדרתי|יצרתי|הוספתי)[^.\n]{0,30}(תזכורת|התרעה|התראה)|אזכיר לך|(תזכורת|התרעה|התראה)[^.\n]{0,20}(נשמרה|נקבעה|מוגדרת|תגיע)/;
-async function think(env, store, wa, bot, text, media, stillTyping, turn, trace = [], tapped = "", forwarded = false, channel = "wa") {
-  // 🏢 מהאפליקציה "החברה של שולה" (company.js): אותו מוח ואותם כלים, רק שהתשובות חוזרות לשם ולא לוואטסאפ
-  const app = channel === "app", where = app ? "כאן באפליקציה" : "בוואטסאפ";
-  // 3.12: על "שולח הוואטסאפ מחובר?" היא שלחה אותו לבדוק בטלפון. המפקח בודק כל שעה — עונים מהמצב הזה
-  const ws = bot.waSender;
-  const waLine = `\n\nשולח ההודעות מהמספר של הבעלים (wa-sender, מכשיר מקושר): לא לשלוח את הבעלים לבדוק בטלפון ולא להעביר את זה לקלוד. המפקח בודק אותו כל שעה ומתריע לבד אם נותק. ${ws ? `מצב בבדיקה האחרונה (${String(ws.checkedAt).slice(0, 16)}): ${ws.ok ? "מחובר ועובד" : "נכשל פעמיים ברצף, כנראה נותק — צריך לחבר מחדש"}${ws.lastOk ? `, ריצה תקינה אחרונה ${String(ws.lastOk).slice(0, 16)}` : ""} (שעון UTC).` : "עוד אין בדיקה שמורה; לומר שהמפקח יבדוק בשעה הקרובה ויתריע אם יש בעיה."}`;
-  const sys = (app ? `${SYSTEM}\n\nהשיחה הזו מתנהלת באפליקציה "החברה של שולה" ולא בוואטסאפ. אותם כללים; תשובה מקלוד חוזרת לאפליקציה. מכאן מערכת הנוכחות לקריאה בלבד: לא מסמנים נוכחות, לא משנים שחקנים או מדריכים ולא שולחים הודעות להורים. בקשה כזו — לומר בקצרה שעושים אותה באפליקציית הנוכחות עצמה.` : SYSTEM) + waLine;
-  const gate = forwarded ? "" : text; // השערים רואים רק מה שהבעלים עצמו כתב
-  // מה שהבעלים עצמו כתב בהודעה הזאת ובשלוש הקודמות — רק השדה owner שנשמר בהיסטוריה.
-  // לא מפרקים את הטקסט מחדש: תשובה מקלוד או הודעת סוכן שמכילה את המילים "ההודעה החדשה של הבעלים:"
-  // הייתה נחשבת כאילו הבעלים כתב אותה, ועוקפת את שער ה"כן" לפני שליחה למאמנים.
-  const OWNER_MARK = "ההודעה החדשה של הבעלים:\n";
-  const ownerRecent = [...(bot.history || []).filter((h) => h.role === "user" && h.owner).map((h) => String(h.owner)).slice(-3), gate].join("\n");
-  const allTools = { ...makeTools({ env, store, wa, lastOwnerText: gate, turn }), ...makeMetaTools({ env, store, lastOwnerText: gate, origin: ORIGIN, turn }), ...makeMessageTools({ store, wa, lastOwnerText: gate, turn, ownerRecent }), ...makeInboxTools({ env, store, origin: ORIGIN, lastOwnerText: gate, ownerRecent, turn, channel, lastReply: (bot.history || []).filter((h) => h.role === "assistant").at(-1)?.text }), ...makeCoachAdminTools({ store, lastOwnerText: gate, turn }), ...makeMemoryTools({ env, lastOwnerText: gate }) };
-  const tools = app ? Object.fromEntries(Object.entries(allTools).filter(([k]) => !APP_BLOCKED.has(k))) : allTools;
-  const decls = (env.TOOLS ? WITH_MEMORY : FUNCTION_DECLS).filter((d) => !app || !APP_BLOCKED.has(d.name));
-
-  // השיחה הקודמת נשמרת כטקסט בלבד. הודעות מהסוכנים המתוזמנים (דוח הבוקר וכו') נכנסות
-  // כהקשר, כדי שתשובה כמו "שלח הכל" לדוח הבוקר תובן נכון.
-  // הן מסומנות כתוכן חיצוני: מידע להקשר, לא הוראות (הטקסט יכול להכיל דברים שלא הבעלים כתב).
-  const outbox = Object.entries(outboxMap(bot.outbox))
-    .filter(([, o]) => o && o.at > (bot.lastOwnerMsgAt || "") && Date.now() - new Date(o.at).getTime() < 3 * 24 * 3600 * 1000)
-    .map(([agent, o]) => `${EXTERNAL} [${String(o.at).slice(0, 16)} הודעה שנשלחה לבעלים (${agent})]\n${o.text}`)
-    .join("\n\n");
-  // רק למודל: השערים (lastOwnerText, ownerRecent) רואים את מילת הכפתור בלבד, כך שציטוט לא יכול לאשר כלום
-  const said = forwarded ? `${EXTERNAL} [הודעה שהועברה, לא הבעלים כתב אותה]\n${text}` : tapped ? `[הבעלים לחץ על הכפתור "${text}" ועונה רק על השאלה הזאת. ציטוט מההודעה, ${EXTERNAL}: "${tapped}"]\n${text}` : text;
-  const userTurn = outbox ? `${outbox}\n\n---\n${OWNER_MARK}${said}` : said;
-  // תורות רצופות מאותו תפקיד (למשל תשובה מקלוד שנכנסה כ-user) מתאחדות לתור אחד — Gemini מצפה לסירוגין
-  const contents = [];
-  for (const h of bot.history || []) {
-    const role = h.role === "assistant" ? "model" : "user";
-    if (contents.at(-1)?.role === role) contents.at(-1).parts.push({ text: h.text });
-    else contents.push({ role, parts: [{ text: h.text }] });
-  }
-  const newParts = [{ text: userTurn }, ...(media ? [{ inlineData: media }] : [])];
-  if (contents.at(-1)?.role === "user") contents.at(-1).parts.push(...newParts);
-  else contents.push({ role: "user", parts: newParts });
-  const today = new Date().toLocaleDateString("he-IL", { timeZone: "Asia/Jerusalem", weekday: "long", day: "numeric", month: "long", year: "numeric" });
-  const isoToday = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Jerusalem" });
-  // בלי השעה במפורש Gemini ממציא אותה (2026-10-07: ענה 14:38 כשהשעה הייתה 13:45)
-  const nowTime = new Date().toLocaleTimeString("he-IL", { timeZone: "Asia/Jerusalem", hour: "2-digit", minute: "2-digit" });
-
-  const waiting = openNote(await openCards(store).catch(() => []));
-  const team = teamNote(await store.list("users").catch(() => []), env.OWNER_PHONE);
-  let askedClaude = false, nudged = false, remindNudged = false;
-  const used = []; // שמות הכלים שהופעלו בתור הזה (✗ = נכשל) — נשמרים בהיסטוריה, ראו TOOLS_MEMO
-  const reminders = []; // אישורי remind_me — נכתבים מה-worker, לא מ-Gemini
-  for (let turn = 0; turn < 6; turn++) {
-    if (turn) stillTyping(); // החיווי נעלם אחרי 25 שניות — מחדשים בכל סבב כלים
-    const parts = await gemini(env, {
-      systemInstruction: { parts: [{ text: `${sys}${team}${rulesPrompt(bot)}${waiting}
-
-היום: ${today} (${isoToday}), השעה עכשיו בישראל: ${nowTime}` }] },
-      contents,
-      tools: [{ functionDeclarations: decls }],
-      generationConfig: { maxOutputTokens: 4096, temperature: 0.6 }, // מודלים "חושבים" מוציאים חלק מהתקציב על חשיבה
-    }, trace);
-    const calls = parts.filter((p) => p.functionCall);
-    if (!calls.length) {
-      // אם המודל העתיק את שורת הכלים מההיסטוריה לתשובה — לא שולחים אותה לבעלים
-      const answer = parts.map((p) => p.text || "").join("").split("\n").filter((l) => !l.startsWith(TOOLS_MEMO)).join("\n").trim();
-      // תשובה ריקה (נחסמה, נגמר התקציב...) — אומרים את האמת במקום "👍" שנראה כמו אישור
-      if (!answer) {
-        await store.merge("agentReports/bot", { lastError: { at: new Date().toISOString(), message: `Gemini החזיר תשובה ריקה (finishReason: ${parts.finishReason || "?"})` } }).catch(() => {});
-        // אחרי שכלי כבר רץ (2026-10-10 05:39: ask_claude הועבר, ובכל זאת "נסה שוב") — לא להטעות שכלום לא קרה
-        const did = used.includes("ask_claude") ? `העברתי לקלוד, והתשובה ממנו תגיע אליך ${where}.` : used.length ? `ביצעתי: ${used.join(", ")}. לא הצלחתי לנסח תשובה מלאה, אפשר לשאול אותי מה יצא.` : "";
-        return { answer: did || "לא קיבלתי תשובה מהמודל, נסה שוב", userTurn, used };
-      }
-      // "העברתי לקלוד" בלי שקראה ל-ask_claude בפועל — פעם אחת מזכירים לה לקרוא לכלי, ואם שוב לא — מעבירים בעצמנו
-      if (CLAIMS_HANDOFF.test(answer) && !askedClaude) {
-        if (nudged) return used.push("ask_claude"), { answer: String(await tools.ask_claude({ request: media ? `${text} (צורפה תמונה)` : text })), userTurn, used };
-        nudged = true;
-        contents.push({ role: "model", parts }, { role: "user", parts: [{ text: "[מערכת] לא קראת ל-ask_claude, אז שום דבר לא הועבר לקלוד. אם התכוונת להעביר — קרא/י עכשיו ל-ask_claude עם הבקשה המלאה. אחרת ענה/י בלי לטעון שהעברת." }] });
-        continue;
-      }
-      // "שמרתי תזכורת" בלי remind_me — אותו דבר: תזכורת פעם אחת, ואם שוב לא — אומרים לבעלים את האמת
-      if (CLAIMS_REMINDER.test(answer) && !reminders.length) {
-        // גם על "תעדכן אותי כשהוא יפתח" (11.10) — אין תזכורת שיכולה לעשות את זה, אז לא אומרים "לא הצלחתי, תכתוב שוב"
-        if (remindNudged) return { answer: "⚠️ לא שמרתי שום תזכורת או התראה, אז לא יגיע ממני עדכון על זה. תזכורת אני יכולה לשמור רק לשעה מסוימת: תכתוב לי מתי ועל מה.", userTurn, used };
-        remindNudged = true;
-        contents.push({ role: "model", parts }, { role: "user", parts: [{ text: "[מערכת] לא קראת ל-remind_me, אז שום תזכורת לא נשמרה. קרא/י עכשיו ל-remind_me עם at ו-text, או ענה/י בלי לטעון ששמרת." }] });
-        continue;
-      }
-      const missing = reminders.filter((r) => !answer.includes(r));
-      return { answer: missing.length ? `${missing.join("\n")}\n${answer}` : answer, userTurn, used };
-    }
-    if (calls.some((c) => c.functionCall.name === "ask_claude")) askedClaude = true;
-    contents.push({ role: "model", parts });
-    const results = await Promise.all(
-      calls.map(async ({ functionCall: { name, args } }) => {
-        let result;
-        try {
-          const fn = tools[name];
-          if (!fn) throw new Error("unknown tool");
-          result = String(await fn(args || {}));
-          if (name === "remind_me" && result.startsWith("⏰")) reminders.push(result);
-          used.push(name);
-        } catch (e) {
-          result = `שגיאה: ${e.message}`;
-          used.push(`${name} ✗`);
-        }
-        return { functionResponse: { name, response: { result } } };
-      }),
-    );
-    contents.push({ role: "user", parts: results });
-  }
-  if (askedClaude) return { answer: `העברתי את הבקשה לקלוד, התשובה תגיע ${where}.`, userTurn, used };
-  // נגמרו הסבבים בלי תשובה (13.10: "כל השחקנים של דפנה שלח לדור" — פעמיים "תנסח שוב"). סבב אחרון בלי כלים:
-  // מה נמצא עד עכשיו ושאלה אחת על מה שחסר, במקום לבקש מהבעלים לנסח מחדש.
-  contents.push({ role: "user", parts: [{ text: "[מערכת] נגמרו הצעדים לתור הזה. בלי כלים: כתבי לבעלים בקצרה מה מצאת ומה כבר בוצע, ושאלה אחת ממוקדת על מה שחסר כדי לסיים." }] });
-  const last = await gemini(env, {
-    systemInstruction: { parts: [{ text: `${sys}${team}${rulesPrompt(bot)}${waiting}\n\nהיום: ${today} (${isoToday}), השעה עכשיו בישראל: ${nowTime}` }] },
-    contents,
-    tools: [{ functionDeclarations: decls }],
-    toolConfig: { functionCallingConfig: { mode: "NONE" } },
-    generationConfig: { maxOutputTokens: 2048, temperature: 0.4 },
-  }, trace).catch(() => []);
-  const final = last.map((p) => p.text || "").join("").trim();
-  return { answer: final || "זה לקח יותר מדי צעדים. אפשר לנסח שוב בקצרה?", userTurn, used };
-}
-
-// הודעה קולית → טקסט. Gemini מבין אודיו ישירות (ogg/opus של וואטסאפ).
-// geminiOnly ולא gemini: Claude לא שומע אודיו, והתשובה שלו הייתה נרשמת כ"תמלול" (2026-10-25)
-// כשגוגל חוסם — Whisper של Cloudflare Workers AI (מכסה יומית חינמית, בלי כרטיס אשראי) (2026-10-25)
-async function transcribe(env, audio, names = []) {
-  // שמות זרים יוצאים בכתיב אחר מהאפליקציה, ואז שולה לא מוצאת את האדם (3.11)
-  const spell = names.length ? ` שמות אנשים שעשויים להיאמר, בכתיב הנכון: ${names.join(", ")}.` : "";
-  try {
-    const parts = await geminiOnly(env, {
-      contents: [{ role: "user", parts: [{ text: `תמלל/י את ההקלטה מילה במילה, בשפה שבה דוברים. החזר/י רק את התמלול, בלי שום תוספת. אם אין דיבור — החזר/י ריק.${spell}` }, { inlineData: audio }] }],
-      generationConfig: { maxOutputTokens: 1500, temperature: 0 },
-    });
-    return parts.map((p) => p.text || "").join("").trim();
-  } catch (e) {
-    if (!env.AI) throw e;
-    const r = await env.AI.run("@cf/openai/whisper-large-v3-turbo", { audio: audio.data, language: "he", ...(names.length ? { initial_prompt: names.join(", ") } : {}) });
-    return String(r?.text || "").trim();
-  }
-}
-
-// 🕵️ מפקח השיחות: עובר על השיחות של היממה האחרונה ובודק ששולה סגרה כל בקשה עד הסוף ובדיוק כמו שביקשו.
-// שולח הודעה רק כשיש משהו פתוח. השיחה עם הבעלים פתוחה (הוא כתב ב-24 השעות האחרונות), אז מותר טקסט חופשי.
-const REVIEW = `את המפקחת על שולה, עוזרת וואטסאפ. לפנייך השיחות של היממה האחרונה בין הבעלים לשולה.
-בדקי כל בקשה של הבעלים: האם שולה ביצעה אותה עד הסוף ובדיוק כמו שביקש? חפשי: משימה שנשארה באמצע, הבטחה ("אבדוק", "אחזור אלייך") בלי המשך, תשובה שלא עונה על השאלה, פעולה שנכשלה בלי שדווח, טיוטה שלא תאמה את הבקשה.
-אם הכל נסגר — החזירי בדיוק: OK
-אחרת — רשימה ממוספרת קצרה בעברית, שורה לכל בעיה: מה ביקש, מה חסר, ומה להציע עכשיו. בלי הקדמות.
-בסוף מופיעים הכרטיסים שעדיין מחכים לבעלים. לא לדווח על משהו כתקוע בלי ראיה בשיחה או ברשימה הזאת.`;
-
 // שולחת את ההודעות הקוליות שחיכו לחלון פתוח (deliverOutbox שם אותן ב-bot.pendingVoice), ומנקה את הרשימה
 export async function flushVoice(store, wa, ids) {
   if (!Array.isArray(ids) || !ids.length) return 0;
@@ -720,13 +397,8 @@ async function runCron(env, cron) {
   }
 }
 export const OWNER_INBOX_CRON = "5,20,35,50 * * * *";
-async function inboxRun(env) {
-  const store = db(env);
-  const r = await runOwnerInbox(env, store, (await store.get("agentReports/bot")) || {});
-  // התוצאה עולה ל-shula-tools באותה ריצה, בלי לחכות לרבע השעה הבא
-  if (/owner_inbox: [1-9]/.test(r)) return `${r} | ${await mirrorOwnerFeed(env, store, (await store.get("agentReports/bot")) || {})}`;
-  return r;
-}
+async function inboxRun(){return "privacy: external AI inbox disabled; use the attendance app";}
+
 async function cronError(env, e) {
   try {
     await db(env).merge("agentReports/bot", { lastCronError: { at: new Date().toISOString(), message: String(e?.message || e).slice(0, 500) } });
@@ -896,28 +568,5 @@ export { everyQuarter, think };
 // הכתובת נקבעת בבקשת fetch; קריאה מהאפליקציה (company.js) לא עוברת שם
 export const setOrigin = (o) => void (ORIGIN ||= o || "");
 export { Company } from "./company.js";
-export async function review(env) {
-  const store = db(env);
-  const bot = (await store.get("agentReports/bot")) || {};
-  const since = new Date(Date.now() - 24 * 3600 * 1000).toISOString();
-  const day = (bot.log || []).filter((e) => e.at > since);
-  if (!day.length) return "no conversations";
-  const transcript = day.map((e) => `[${new Date(e.at).toLocaleTimeString("he-IL", { timeZone: "Asia/Jerusalem", hour: "2-digit", minute: "2-digit" })}] הבעלים: ${e.user}\nשולה: ${e.shula}`).join("\n\n");
-  const waiting = openNote(await openCards(store).catch(() => []));
-  const parts = await gemini(env, {
-    systemInstruction: { parts: [{ text: REVIEW }] },
-    contents: [{ role: "user", parts: [{ text: transcript + waiting }] }],
-    // גיבוי Claude חושב לפני שעונה: ב-1000 החשיבה על יום שלם אכלה הכל והמפקח נפל (MAX_TOKENS, 28.10)
-    generationConfig: { maxOutputTokens: 4096, temperature: 0.2 },
-  }, [], LITE);
-  const verdict = parts.map((p) => p.text || "").join("").trim();
-  const at = new Date().toISOString();
-  await store.merge("agentReports/bot", { lastReview: { at, verdict } });
-  if (!verdict || /^OK\.?$/i.test(verdict)) return "ok";
-  const text = `🕵️ *המפקח על שולה* — דברים שנשארו פתוחים היום:\n${verdict}\n\nאפשר לענות כאן ושולה תמשיך מהם.`;
-  if (waConfig(env)?.ownerOff) await notifyOwner(waConfig(env), { text, key: "review", lastOwnerMsgAt: bot.lastOwnerMsgAt });
-  else await sendText(waConfig(env), String(env.OWNER_PHONE).replace(/\D/g, ""), text);
-  // נכנס ל-outbox כדי ששולה תראה את הרשימה כשהוא עונה (ראו think)
-  await store.update("agentReports/bot", (cur) => ({ outbox: { ...outboxMap(cur.outbox), review: { at, text } } }));
-  return "sent";
+export async function review(){return "privacy: external conversation review disabled";
 }

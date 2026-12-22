@@ -2,6 +2,7 @@
 // כש-OWNER_WHATSAPP = "off" (wrangler.toml), notifyOwner לא שולח לבעלים בוואטסאפ: ההודעה נכנסת ל-agentReports/bot.ownerFeed,
 // וה-cron מעתיק את הרשימה ל-state של shula-tools (מפתח owner_feed). משם רוטינה ב-Claude Duet קוראת אותה עם agent_get
 // ומעלה לערוץ את מה שצריך אותו. הודעות למאמנים ולהורים לא משתנות.
+import { externalFeedSummary } from "../../agents/lib/privacy.mjs";
 export const FEED_KEY = "owner_feed";
 const KEEP = 60;
 
@@ -49,11 +50,12 @@ const feedSig = (feed) => {
 
 export async function mirrorOwnerFeed(env, store, bot) {
   const feed = Array.isArray(bot?.ownerFeed) ? bot.ownerFeed : [];
-  const last = feed.length ? feedSig(feed) : "";
+  const safe=externalFeedSummary(feed);
+  const last="privacy-v3:"+JSON.stringify(safe.map(x=>[x.key,x.count]));
   if (!env.SHULA_AGENT || !last || bot.ownerFeedMirrored === last) return "owner_feed: nothing new";
   const stub = env.SHULA_AGENT.get(env.SHULA_AGENT.idFromName("shula"));
-  const res = await stub.fetch("https://agent/", { method: "POST", body: JSON.stringify({ now: Date.now(), op: "set", key: FEED_KEY, value: JSON.stringify(feed) }) });
+  const res = await stub.fetch("https://agent/", { method: "POST", body: JSON.stringify({ now: Date.now(), op: "set", key: FEED_KEY, value: JSON.stringify(safe) }) });
   if (!res.ok) throw new Error(`owner_feed: shula-tools ${res.status}`);
   await store.merge("agentReports/bot", { ownerFeedMirrored: last });
-  return `owner_feed: ${feed.length}`;
+  return `owner_feed: ${safe.length}`;
 }

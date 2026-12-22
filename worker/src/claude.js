@@ -53,21 +53,5 @@ export function fromClaude(res) {
   return parts;
 }
 
-export async function claude(env, body, trace = []) {
-  const t0 = Date.now();
-  const r = await fetch("https://api.anthropic.com/v1/messages", {
-    method: "POST",
-    headers: { "content-type": "application/json", "x-api-key": env.ANTHROPIC_API_KEY, "anthropic-version": "2023-06-01" },
-    body: JSON.stringify(toClaude(body)),
-    signal: AbortSignal.timeout(Number(env.GEMINI_TIMEOUT_MS) || 40000),
-  }).catch((e) => ({ ok: false, status: e.name === "TimeoutError" ? "timeout" : e.message }));
-  trace.push(`${CLAUDE_MODEL} ${Math.round((Date.now() - t0) / 1000)}s ${r.status}`);
-  if (!r.ok) {
-    const why = r.json ? (await r.json().catch(() => null))?.error?.message : "";
-    throw new Error(`גם Claude לא זמין (${r.status}${why ? `: ${String(why).slice(0, 120)}` : ""})`);
-  }
-  const parts = fromClaude(await r.json());
-  // תשובה ריקה (נגמר התקציב/סירוב) — זורקים, כדי ש-Gemini יענה במקום "נסה שוב"
-  if (!parts.length) throw new Error(`Claude החזיר תשובה ריקה (${parts.finishReason})`);
-  return parts;
+export async function claude(){throw Error("External conversational AI is disabled by the privacy boundary");
 }
