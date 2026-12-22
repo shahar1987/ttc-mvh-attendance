@@ -30,7 +30,7 @@ jobs:
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: '17'
+          java-version: '25'
       - name: Install
         working-directory: e2e
         run: npm ci --no-audit --no-fund && npx playwright install --with-deps chromium

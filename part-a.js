@@ -570,7 +570,7 @@ function staleCoachIds(g, users) {
   });
 }
 function groupCoachLabel(g, users) {
-  let n = groupCoachNames(g, users).join(", ");
+  let n = groupCoachNames(g, users).join(", ") || (Array.isArray(g?.coachNames) ? g.coachNames.filter(Boolean).join(", ") : "");
   return n ? { name: n } : null;
 }
 var CANCEL_REASONS = [
@@ -992,7 +992,7 @@ function playerDaysLabel(p) {
         .join(", ")
     : "";
 }
-// מנהל וצופה מאזינים רק ל-4 חודשים אחרונים: כל פתיחה אחרי חצי שעה ברקע קוראת מחדש את כל
+// מי שיש לו הרשאת נוכחות כללית מאזין רק ל-4 חודשים אחרונים: כל פתיחה אחרי חצי שעה ברקע קוראת מחדש את כל
 // הרשומות, ועונה שלמה הייתה גומרת את מכסת הקריאות החינמית. דוח על טווח ישן יותר טוען את
 // מה שחסר פעם אחת (requestOlderAttendance). מאמן לא מושפע: השאילתה שלו מסוננת לפי קבוצה,
 // ותנאי תאריך נוסף עליה היה דורש אינדקס שאין.
@@ -1004,18 +1004,21 @@ function attHistoryFrom() {
 let ATT_HISTORY_FROM = attHistoryFrom();
 let olderAttReq = null;
 const requestOlderAttendance = (from) => olderAttReq && olderAttReq(from);
-function L(t, groupIds, uid, enabled, filter) {
+function L(t, groupIds, uid, enabled, filter, ownGroupsOnly = false) {
   let [s, a] = b([]),
     [l, i] = b(!0),
     [err, setErr] = b(null),
+    [resultScope, setResultScope] = b(null),
     scoped = Array.isArray(groupIds),
     on = enabled !== !1,
     filterKey = filter ? filter.join("|") : "",
-    scopeKey = scoped ? groupIds.slice().sort().join(",") : "";
+    scopeKey = scoped ? groupIds.slice().sort().join(",") : "",
+    currentScope = JSON.stringify([t, scoped, scopeKey, uid || "", on, filterKey, ownGroupsOnly]);
   return (
     j(
       () => {
         setErr(null);
+        setResultScope(currentScope);
         if (!uid || !on) {
           (a([]), i(!1));
           return;
@@ -1024,35 +1027,45 @@ function L(t, groupIds, uid, enabled, filter) {
           (a([]), i(!1));
           return;
         }
+        // אין לשמור תוצאות מהיקף הרשאות קודם בזמן טעינה/תקלה.
+        a([]);
         i(!0);
-        // שאילתת "in" מוגבלת במספר הערכים — מאזין נפרד לכל קבוצה של עד 10 מזהים ואיחוד התוצאות
-        let chunks = scoped ? [] : [null],
+        // עד שמונה קבוצות לשאילתה: לכל קבוצה נדרשת בדיקת מסמך בכללי האבטחה,
+        // בנוסף למסמך המשתמש (Firestore מגביל קריאות כללים).
+        let chunks = ownGroupsOnly ? ['legacy', 'array'] : scoped ? [] : [null],
           parts = {},
-          pending = new Set();
-        if (scoped) for (let k = 0; k < groupIds.length; k += 10) chunks.push(groupIds.slice(k, k + 10));
+          pending = new Set(),
+          failed = false, active = true;
+        if (scoped) for (let k = 0; k < groupIds.length; k += 8) chunks.push(groupIds.slice(k, k + 8));
         chunks.forEach((c, idx) => pending.add(idx));
         let unsubs = chunks.map((chunk, idx) => {
-          let ref = chunk ? fsQuery(M(P, t), fsWhere("groupId", "in", chunk)) : M(P, t);
+          let ref = ownGroupsOnly
+            ? fsQuery(M(P, t), chunk === 'legacy'
+                ? fsWhere("coachId", "==", uid) : fsWhere("coachIds", "array-contains", uid))
+            : chunk ? fsQuery(M(P, t), fsWhere("groupId", "in", chunk)) : M(P, t);
           filter && (ref = fsQuery(ref, fsWhere(filter[0], filter[1], filter[2])));
           return ae(
             ref,
             (n) => {
+              if (!active || failed) return;
               parts[idx] = n.docs.map((m) => ({ id: m.id, ...m.data() }));
               pending.delete(idx);
-              a(chunks.flatMap((c, k) => parts[k] || []));
+              a([...new Map(chunks.flatMap((c, k) => parts[k] || []).map((doc) => [doc.id, doc])).values()]);
               pending.size === 0 && i(!1);
             },
             (n) => {
-              // שגיאת האזנה (הרשאה/רשת) לא הופכת ל"אין נתונים": שומרים את מה שיש ומדווחים
-              (console.error(`Firestore listen error on ${t}:`, n), setErr(n), i(!1));
+              // שגיאת האזנה מוחקת תוצאות קודמות; לא מציגים תוצאה חלקית כמלאה.
+              if (!active) return;
+              failed = true;
+              (console.error(`Firestore listen error on ${t}:`, n), a([]), setErr(n), i(!1));
             },
           );
         });
-        return () => unsubs.forEach((u) => u());
+        return () => { active = false; unsubs.forEach((u) => u()); };
       },
-      [t, scoped, scopeKey, uid || "", on, filterKey],
+      [t, scoped, scopeKey, uid || "", on, filterKey, ownGroupsOnly],
     ),
-    { data: s, loading: l, error: err }
+    { data: resultScope === currentScope ? s : [], loading: resultScope !== currentScope || l, error: resultScope === currentScope ? err : null }
   );
 }
 function Ye() {
