@@ -3291,6 +3291,48 @@ function PaymentsScreen({ players: t, groups: s, readOnly: RO }) {
       }),
   );
 }
+// בדיקת החשבון האישי בלבד, ללא נתוני שחקנים או שליחה לצד שלישי.
+async function readOwnEmailVerification(user, currentAuth) {
+  if (!user || currentAuth.currentUser?.uid !== user.uid) return "unavailable";
+  try {
+    await user.reload();
+    if (currentAuth.currentUser?.uid !== user.uid) return "unavailable";
+    const claims = (await user.getIdTokenResult(true)).claims;
+    if (currentAuth.currentUser?.uid !== user.uid) return "unavailable";
+    const profileVerified = user.emailVerified;
+    const claimVerified = claims?.email_verified;
+    if (profileVerified === true && claimVerified === true) return "verified";
+    if (profileVerified === false && claimVerified === false) return "unverified";
+    return "unavailable";
+  } catch (_) {
+    return "unavailable";
+  }
+}
+function OwnEmailVerification({ authUser }) {
+  const [status, setStatus] = b("idle");
+  const check = async () => {
+    setStatus("checking");
+    setStatus(await readOwnEmailVerification(authUser, D));
+  };
+  const labels = {
+    idle: "בדיקת אימות המייל שלי",
+    checking: "בודק אימות…",
+    verified: "המייל שלי מאומת",
+    unverified: "המייל שלי עדיין לא מאומת",
+    unavailable: "לא ניתן לאמת כרגע — נסו שוב",
+  };
+  return e.createElement(
+    "button",
+    {
+      type: "button",
+      onClick: check,
+      disabled: status === "checking",
+      className: "mt-2 text-xs font-medium text-slate-600 underline underline-offset-2 disabled:opacity-50 text-right",
+      "aria-live": "polite",
+    },
+    labels[status],
+  );
+}
 function dt({
   open: t,
   onClose: s,
@@ -3301,6 +3343,7 @@ function dt({
   setView: i,
   onLogout: c,
   userName: n,
+  authUser,
 }) {
   return e.createElement(
     e.Fragment,
@@ -3335,6 +3378,8 @@ function dt({
           " \xB7 ",
           a ? "מנהל" : VW ? "צופה" : "מאמן",
         ),
+        a && authUser && PR?.id === authUser.uid &&
+          e.createElement(OwnEmailVerification, { key: authUser.uid, authUser }),
       ),
       e.createElement(
         "nav",
@@ -5214,6 +5259,7 @@ function Q() {
         view: m,
         setView: goToScreen,
         userName: s.name,
+        authUser: t,
         onLogout: async () => {
           if (!(await confirmLeaveUnsaved())) return;
           (h(!1), logoutAndClearCache());
