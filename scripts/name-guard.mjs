@@ -12,9 +12,10 @@ async function loadNames() {
     return (Array.isArray(j) ? j : Object.values(j)).map((p) => p?.name);
   }
   if (!process.env.FIREBASE_SERVICE_ACCOUNT) return null;
-  const { default: admin } = await import("firebase-admin");
-  admin.initializeApp({ credential: admin.credential.cert(JSON.parse(process.env.FIREBASE_SERVICE_ACCOUNT)) });
-  return (await admin.firestore().collection("players").get()).docs.map((d) => d.get("name"));
+  const { initializeApp, cert } = await import("firebase-admin/app");
+  const { getFirestore } = await import("firebase-admin/firestore");
+  const app = initializeApp({ credential: cert(JSON.parse(process.env.FIREBASE_SERVICE_ACCOUNT)) });
+  return (await getFirestore(app).collection("players").select("name").get()).docs.map((d) => d.get("name"));
 }
 
 const raw = await loadNames();
