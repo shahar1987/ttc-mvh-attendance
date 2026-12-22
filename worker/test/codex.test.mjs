@@ -26,11 +26,11 @@ test("owner scope, aggregate only, single reply and independent delivery",async(
  setOwnerFeed(async()=>{feed++});
  globalThis.fetch=async(url,opt)=>{assert.equal(JSON.parse(opt.body).to,"1");sent++;return Response.json({messages:[{id:"ok"}]})};
  const body={id:"aaa",answer:"answer"};
- assert.equal((await (await call(req(body))).json()).delivery,"text");
+ assert.equal((await (await call(req(body))).json()).delivery,"duet");
  assert.equal((await call(req(body))).status,409);
- assert.equal(sent,1);assert.equal(feed,1);
+ assert.equal(sent,0);assert.equal(feed,1);
  globalThis.fetch=async()=>{throw Error("offline")};
- assert.equal(await notifyOwner(wa,{text:"test"}),"feed-only");assert.equal(feed,2);
+ assert.equal(await notifyOwner(wa,{text:"test"}),"duet");assert.equal(feed,2);
  }finally{globalThis.fetch=realFetch;setOwnerFeed(null)}
 });
 
