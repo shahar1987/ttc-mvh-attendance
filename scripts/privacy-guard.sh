@@ -17,3 +17,6 @@ if [ -n "$MATCHES" ]; then
   exit 1
 fi
 echo "Privacy guard passed - no phone numbers in source."
+
+# Reject obvious credentials and raw exports as well as personal phone numbers.
+python3 scripts/secret-guard.py || exit 1
