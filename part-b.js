@@ -4841,11 +4841,13 @@ function OwnerBoard({ players, groups, onEditPlayer, onOpenPayments, onOpenRepor
 function Q() {
   let { authUser: t, profile: s, profileError: a } = Ye(),
     staffMode = !!s && (isAdminRole(s) || isCoachRole(s) || isViewerRole(s)),
-    allRoster = canDo(s, "reports") || canDo(s, "manageGroups") || canDo(s, "phonebook") || canDo(s, "payments"),
+    allRoster = canDo(s, "reports") || canDo(s, "manageGroups"),
+    // Payment mapping uses club-wide group metadata; it must not widen the player's roster.
+    allGroups = allRoster || canDo(s, "payments"),
     allAttendance = canDo(s, "reports") || canDo(s, "manageGroups"),
     { data: staffUsers } = L("users", null, t?.uid, staffMode && canDo(s, "manageGroups")),
     l = canDo(s, "manageGroups") ? staffUsers : s ? [s] : [],
-    { data: i, loading: iLoading, error: iError } = L("groups", null, t?.uid, staffMode && (allRoster || isCoachRole(s)), undefined, !allRoster && isCoachRole(s)),
+    { data: i, loading: iLoading, error: iError } = L("groups", null, t?.uid, staffMode && (allGroups || isCoachRole(s)), undefined, !allGroups && isCoachRole(s)),
     coachGroupIds = isCoachRole(s) ? i.filter((g) => isGroupCoach(g, s.id)).map((g) => g.id) : [],
     rosterScope = allRoster ? null : coachGroupIds,
     attendanceScope = allAttendance ? null : coachGroupIds,
