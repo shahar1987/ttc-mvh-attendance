@@ -1,7 +1,7 @@
 // 📴 שולה כבויה לבעלים: notifyOwner לא שולח, ההודעה נכנסת ל-ownerFeed ומועתקת ל-shula-tools
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { notifyOwner, sendImage, sendVoice, waConfig, setOwnerFeed } from "../../agents/lib/whatsapp.mjs";
+import { notifyOwner, sendImage, sendVoice, sendText, waConfig, setOwnerFeed } from "../../agents/lib/whatsapp.mjs";
 import { pushOwnerFeed, mirrorOwnerFeed, FEED_KEY } from "../src/ownerFeed.js";
 
 const memStore = () => {
@@ -10,7 +10,7 @@ const memStore = () => {
 };
 
 test("OWNER_WHATSAPP=off — notifyOwner לא שולח ומעביר ל-feed", async () => {
-  const cfg = waConfig({ WHATSAPP_TOKEN: "t", WHATSAPP_PHONE_ID: "p", OWNER_PHONE: "1", OWNER_WHATSAPP: "off" });
+  const cfg = waConfig({ WHATSAPP_TOKEN: "t", WHATSAPP_PHONE_ID: "p", OWNER_PHONE: "1", OWNER_WHATSAPP: "off", CODEX_OWNER_SHA256: "synthetic-connected" });
   assert.equal(cfg.ownerOff, true);
   const got = [];
   setOwnerFeed(async (m) => got.push(m));
@@ -25,6 +25,20 @@ test("OWNER_WHATSAPP=off — notifyOwner לא שולח ומעביר ל-feed", as
     setOwnerFeed(null);
   }
   assert.deepEqual(got, [{ text: "שלום", key: "github" }]);
+});
+
+test("owner off does not change explicit staff delivery", async () => {
+  const cfg = waConfig({ WHATSAPP_TOKEN: "t", WHATSAPP_PHONE_ID: "p", OWNER_PHONE: "1", OWNER_WHATSAPP: "off", CODEX_OWNER_SHA256: "synthetic-connected" });
+  const sent = [];
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = async (_url, options) => {
+    sent.push(JSON.parse(options.body).to);
+    return Response.json({ messages: [{ id: "synthetic-message" }] });
+  };
+  try {
+    await sendText(cfg, "2", "synthetic staff message");
+    assert.deepEqual(sent, ["2"]);
+  } finally { globalThis.fetch = realFetch; }
 });
 
 test("בלי OWNER_WHATSAPP — הוואטסאפ לבעלים פתוח כמו קודם", () => {
