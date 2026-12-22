@@ -3,6 +3,10 @@ import { createRoot as bt } from "react-dom/client";
 import { createPortal } from "react-dom";
 import e, { useState as b, useEffect as j } from "react";
 import {
+  Clock as HermonClock,
+  MapPin as HermonPin,
+  ClipboardCheck as HermonCheck,
+  ChevronLeft as HermonArrow,
   Users as H,
   TrendingUp as he,
   Calendar as ge,
@@ -1233,14 +1237,14 @@ const REPORT_CSS = `
   @page{margin:13mm 12mm 15mm;@bottom-center{content:"עמוד " counter(page) " מתוך " counter(pages);font-size:8.5pt;color:#64748B}}
   html,body{background:#fff!important;height:auto!important;min-height:0!important;overflow:visible!important}
   body>*:not(#ttc-report-print){display:none!important}
-  #ttc-report-print{display:block;direction:rtl;color:#0B1F3A;font-size:10.5pt;line-height:1.45}
+  #ttc-report-print{display:block;direction:rtl;color:#103B2E;font-size:10.5pt;line-height:1.45}
   #ttc-report-print *{-webkit-print-color-adjust:exact;print-color-adjust:exact}
-  .rp-head{display:flex;align-items:center;gap:12px;padding-bottom:10px;border-bottom:2.5px solid #0B1F3A}
+  .rp-head{display:flex;align-items:center;gap:12px;padding-bottom:10px;border-bottom:2.5px solid #103B2E}
   .rp-head img{width:54px;height:54px;object-fit:contain}
   .rp-club{font-size:10pt;font-weight:600;color:#475569}
   .rp-title{font-size:20pt;font-weight:800;line-height:1.2}
   .rp-meta{margin-inline-start:auto;text-align:end;font-size:9.5pt;color:#475569}
-  .rp-meta b{display:block;font-size:10.5pt;color:#0B1F3A}
+  .rp-meta b{display:block;font-size:10.5pt;color:#103B2E}
   .rp-kpis{display:flex;gap:8px;margin-top:12px}
   .rp-kpi{flex:1;border:1px solid #CBD5E1;border-radius:6px;padding:7px 10px}
   .rp-kpi b{display:block;font-size:17pt;font-weight:800;line-height:1.15}
@@ -1249,12 +1253,12 @@ const REPORT_CSS = `
   .rp-high li{padding:1px 0}
   .rp-tt{margin:14px 0 5px;font-size:12pt;font-weight:800;break-after:avoid}
   .rp-t{width:100%;border-collapse:collapse;font-size:9.5pt}
-  .rp-t th{background:#0B1F3A;color:#fff;font-weight:700;padding:5px 6px;text-align:start;border:1px solid #0B1F3A}
+  .rp-t th{background:#103B2E;color:#fff;font-weight:700;padding:5px 6px;text-align:start;border:1px solid #103B2E}
   .rp-t td{padding:4px 6px;border:1px solid #D5DCE5;text-align:start;vertical-align:middle}
   .rp-t .c{text-align:center}
   .rp-t tr{break-inside:avoid}
   .rp-t thead{display:table-header-group}
-  .rp-t .rp-foot td{background:#F1F5F9;font-weight:800;border-top:2px solid #0B1F3A}
+  .rp-t .rp-foot td{background:#F1F5F9;font-weight:800;border-top:2px solid #103B2E}
   .rp-dense{table-layout:fixed;font-size:8pt}
   .rp-dense th,.rp-dense td{padding:3px 1px}
   .rp-dense th:first-child,.rp-dense td:first-child{padding-inline:5px;overflow:hidden;white-space:nowrap}
@@ -3092,7 +3096,7 @@ function ReportsScreen({ groups, users, players, attendance, cancellations, dail
 // מפת נוכחות של 8 האימונים האחרונים, ותמונת המועדון של היום. לא כותב כלום ל-Firestore;
 // הודעת היעדרות עוברת דרך חלון ה-WhatsApp הרגיל, ששולום שולח ממנו בעצמו.
 const PT_TONE = {
-  Present: "#2E7D6B",
+  Present: "#19664E",
   Absent: "#C6716A",
 };
 const ptShort = (d) => `${+d.slice(8, 10)}.${+d.slice(5, 7)}`;
@@ -3171,7 +3175,7 @@ function PtSummary({ group, gd, onWhatsapp }) {
         e.createElement(
           "svg",
           { width: 104, height: 104, viewBox: "0 0 104 104", role: "img", "aria-label": `${present} מתוך ${total} הגיעו` },
-          e.createElement("circle", { cx: 52, cy: 52, r: R, fill: "none", stroke: "#E9E9EE", strokeWidth: 12 }),
+          e.createElement("circle", { cx: 52, cy: 52, r: R, fill: "none", stroke: "#e4ece6", strokeWidth: 12 }),
           e.createElement("circle", {
             cx: 52, cy: 52, r: R, fill: "none", stroke: PT_TONE.Present, strokeWidth: 12, strokeLinecap: "round",
             strokeDasharray: `${(C * pct) / 100} ${C}`, transform: "rotate(-90 52 52)",
@@ -3254,7 +3258,7 @@ function PtSummary({ group, gd, onWhatsapp }) {
               { className: "w-8 h-16 rounded-lg bg-slate-100 flex items-end overflow-hidden" },
               e.createElement("div", {
                 className: "w-full rounded-lg",
-                style: { height: `${v}%`, background: d === date ? PT_TONE.Present : "#8FC1B1" },
+                style: { height: `${v}%`, background: d === date ? PT_TONE.Present : "#9fc4b1" },
               }),
             ),
             e.createElement("span", { className: "text-sm text-slate-500" }, d === E() ? "היום" : ptShort(d)),
@@ -3306,7 +3310,7 @@ function PtHeatmap({ gd }) {
             key: i,
             "aria-label": m === "Present" ? "הגיע" : m === "Absent" ? "לא הגיע" : "לא סומן",
             className: "h-7 rounded-md",
-            style: { background: PT_TONE[m] || "#E9E9EE" },
+            style: { background: PT_TONE[m] || "#e4ece6" },
           }),
         ),
         e.createElement(
@@ -3321,7 +3325,7 @@ function PtHeatmap({ gd }) {
     e.createElement(
       "div",
       { className: "flex gap-4 pt-3 px-1 text-sm text-slate-700 font-semibold" },
-      [["הגיע", PT_TONE.Present], ["לא הגיע", PT_TONE.Absent], ["לא סומן", "#E9E9EE"]].map(([l, c]) =>
+      [["הגיע", PT_TONE.Present], ["לא הגיע", PT_TONE.Absent], ["לא סומן", "#e4ece6"]].map(([l, c]) =>
         e.createElement(
           "span",
           { key: l, className: "flex items-center gap-1.5" },
@@ -3527,7 +3531,7 @@ function tt() {
     {
       dir: "rtl",
       className:
-        "min-h-screen bg-blue-950 flex flex-col justify-center px-6 py-10",
+        "hm-login min-h-screen flex flex-col justify-center px-6 py-10",
     },
     e.createElement(
       "div",
@@ -3552,6 +3556,7 @@ function tt() {
         value: t,
         onChange: (x) => s(x.target.value),
         type: "text",
+        autoComplete: "username", "aria-label": "טלפון או אימייל",
         placeholder: "טלפון או אימייל",
         dir: "ltr",
         onKeyDown: (x) => x.key === "Enter" && o(),
@@ -3562,6 +3567,7 @@ function tt() {
         value: a,
         onChange: (x) => l(x.target.value),
         type: "password",
+        autoComplete: "current-password", "aria-label": "סיסמה",
         placeholder: "סיסמה",
         dir: "ltr",
         className:
@@ -3664,9 +3670,7 @@ function st({
         processed: !0,
       }).catch((I) => console.warn("Reminder log not saved:", I));
     };
-  let [dashErr, setDashErr] = b(""),
-    todayG = s.filter((d) => ee(d)),
-    todayDone = todayG.filter((d) => l.some((y) => y.groupId === d.id && y.date === E()) || findCancellation(CX, d.id, E())).length;
+  let [dashErr, setDashErr] = b("");
   return e.createElement(
     "div",
     { className: "desk-grid px-4 pt-4 pb-6 flex flex-col gap-5" },
@@ -3688,43 +3692,9 @@ function st({
           dashErr,
         ),
       ),
-    // 28.10 עיצוב "בריאות וכושר": טבעת נוכחות החודש (חוץ) ואימוני היום שמולאו (פנים)
-    e.createElement(
-      "div",
-      { className: "desk-half lg:self-stretch rounded-2xl bg-white ios-card p-4 flex items-center gap-5" },
-      e.createElement(ActivityRings, {
-        outer: g,
-        inner: todayG.length ? (100 * todayDone) / todayG.length : 0,
-      }),
-      e.createElement(
-        "div",
-        { className: "flex-1 min-w-0 grid gap-2.5" },
-        e.createElement(
-          "div",
-          null,
-          e.createElement("div", { className: "text-[28px] font-extrabold leading-none text-[#2F6DB5] tabular-nums" }, g === null ? "—" : `${g}%`),
-          e.createElement("div", { className: "text-sm font-semibold text-slate-500 mt-1" }, "נוכחות החודש"),
-        ),
-        e.createElement(
-          "div",
-          null,
-          e.createElement("div", { className: "text-[28px] font-extrabold leading-none text-emerald-700 tabular-nums" }, todayDone, "/", todayG.length),
-          e.createElement("div", { className: "text-sm font-semibold text-slate-500 mt-1" }, "אימונים מולאו היום"),
-        ),
-      ),
-    ),
-    e.createElement(
-      "div",
-      { className: "desk-half lg:self-stretch grid grid-cols-3 gap-2" },
-      [[uniqueActiveCount, "שחקנים"], [s.length, "קבוצות"], [r, "אימונים החודש"]].map(([v, lb]) =>
-        e.createElement(
-          "div",
-          { key: lb, className: "rounded-2xl bg-white ios-card px-2 py-3 text-center lg:flex lg:flex-col lg:justify-center" },
-          e.createElement("div", { className: "text-xl font-extrabold text-blue-950 tabular-nums" }, v),
-          e.createElement("div", { className: "text-xs font-semibold text-slate-500 mt-0.5" }, lb),
-        ),
-      ),
-    ),
+    e.createElement("div", { className: "hm-month" },
+      [[g === null ? "—" : g + "%", "נוכחות החודש"], [uniqueActiveCount, "שחקנים"], [s.length, "קבוצות"], [r, "אימונים החודש"]]
+        .map(([value, title]) => e.createElement("div", { key: title }, e.createElement("b", { dir: "ltr" }, value), title))),
     e.createElement(MissingDaysCard, {
       items: pastMissing,
       users: t,
@@ -3749,7 +3719,7 @@ function st({
         {
           onClick: i,
           className:
-            "bg-[#447D6D] rounded-full py-3.5 flex items-center justify-center gap-2 text-white font-semibold active:scale-[0.98] transition-transform",
+            "bg-emerald-600 rounded-full py-3.5 flex items-center justify-center gap-2 text-white font-semibold active:scale-[0.98] transition-transform",
         },
         e.createElement(K, { className: "w-4 h-4" }),
         " הוספת שחקן",
@@ -3759,7 +3729,7 @@ function st({
         {
           onClick: y,
           className:
-            "bg-[#2F6DB5] rounded-full py-3.5 flex items-center justify-center gap-2 text-white font-semibold active:scale-[0.98] transition-transform",
+            "bg-blue-900 rounded-full py-3.5 flex items-center justify-center gap-2 text-white font-semibold active:scale-[0.98] transition-transform",
         },
         e.createElement(J, { className: "w-4 h-4" }),
         " תזכורת למאמנים",
@@ -4354,7 +4324,7 @@ function MissingDaysCard({ items: t, users: US, showCoach: SC, onAction: OA, act
               {
                 onClick: () => OA(o),
                 className:
-                  "shrink-0 min-h-[44px] px-5 rounded-full bg-[#2F6DB5] text-white text-sm font-bold active:scale-95 transition-transform",
+                  "shrink-0 min-h-[44px] px-5 rounded-full bg-blue-900 text-white text-sm font-bold active:scale-95 transition-transform",
               },
               AL || "מילוי",
             ),

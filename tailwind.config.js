@@ -7,9 +7,9 @@ module.exports = {
   theme: {
     extend: {
       // פינות מעוגלות קצת יותר, כמו באייפון
-      borderRadius: { xl: "14px", "2xl": "20px" },
+      borderRadius: { xl: "16px", "2xl": "20px" },
       fontFamily: {
-        sans: ["-apple-system", "BlinkMacSystemFont", '"Assistant"', "system-ui", '"Segoe UI"', "Arial", "sans-serif"],
+        sans: ['"Assistant"', "-apple-system", "BlinkMacSystemFont", "system-ui", '"Segoe UI"', "Arial", "sans-serif"],
       },
       colors: {
         // ירוק "הגיע" / פעולה ראשית
@@ -64,33 +64,16 @@ module.exports = {
           800: "#533A0A",
           900: "#3F2C07",
         },
-        // אפורים עם נטייה ירקרקה — רקע, מסגרות וטקסט משני
         slate: {
-          50: "#F2F2F7",
-          100: "#E9E9EE",
-          200: "#DCDCE1",
-          300: "#B7C1BF",
-          400: "#606E77",
-          500: "#4F5D66",
-          600: "#3F4C55",
-          700: "#33404A",
-          800: "#26313A",
-          900: "#1B242B",
+          50: "#F5F7F2", 100: "#EAF0EA", 200: "#DFE7DF", 300: "#B2C3BA",
+          400: "#5E7168", 500: "#52695E", 600: "#425C51", 700: "#324D43",
+          800: "#203F34", 900: "#13392C", 950: "#0B291F",
         },
-        // כחול המערכת של אפל — הכפתורים הראשיים, הקישורים והסימון הפעיל.
-        // הטקסט הכהה (950, 900 לכותרות) נשאר כהה כדי לשמור על קריאות באולם.
+        // Existing action and heading utilities share the Hermon palette across screens.
         blue: {
-          50: "#EEF5FF",
-          100: "#DCEBFF",
-          200: "#B9D8FF",
-          300: "#8CC0FF",
-          400: "#4DA3FF",
-          500: "#1A8CFF",
-          600: "#0A78F0",
-          700: "#0062CC",
-          800: "#0057B3",
-          900: "#0A4A8F",
-          950: "#0B1F3A",
+          50: "#E9F3EA", 100: "#DCEDE0", 200: "#B9DCC6", 300: "#AED6BC",
+          400: "#589A7C", 500: "#27755B", 600: "#1A6B50", 700: "#115C45",
+          800: "#104D3D", 900: "#0B523E", 950: "#103B2E",
         },
       },
     },
