@@ -157,6 +157,9 @@
       .hm-intro .hm-heading:not(:first-child) { grid-column:2; grid-row:1; align-self:end }
       .hm-intro .hm-list { grid-column:2; grid-row:2 / span 2; margin-top:0 }
     }
+    .hm-missing summary::-webkit-details-marker { display:none }
+    .hm-missing[open] summary { border-bottom:1px solid var(--line) }
+    .hm-missing[open] summary svg:last-child { transform:rotate(180deg) }
 
     /* חלונות שעולים מלמטה: הרקע מתעמעם והחלון מחליק למעלה */
     .fixed.inset-0.bg-black\/40.items-end, .fixed.inset-0.bg-black\/50 { animation: dim-in .25s ease-out; }

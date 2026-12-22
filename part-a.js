@@ -4270,28 +4270,13 @@ function missingAttendanceDays(groups, attendance, cancellations, lookbackDays) 
 function MissingDaysCard({ items: t, users: US, showCoach: SC, onAction: OA, actionLabel: AL }) {
   if (t.length === 0) return null;
   return e.createElement(
-    "div",
-    { className: "bg-white rounded-2xl ios-card overflow-hidden" },
-    e.createElement(
-      "div",
-      { className: "bg-orange-50 px-4 py-3 flex items-center gap-2" },
-      e.createElement(ge, { className: "w-4 h-4 text-orange-600 shrink-0" }),
-      e.createElement(
-        "div",
-        { className: "text-right flex-1" },
-        e.createElement(
-          "div",
-          { className: "text-sm font-bold text-orange-900" },
-          "נוכחות שלא דווחה \xB7 ",
-          t.length,
-        ),
-        e.createElement(
-          "div",
-          { className: "text-xs text-orange-700 leading-snug" },
-          "ימי אימון בשבוע האחרון שלא נשמרה בהם נוכחות",
-        ),
-      ),
-    ),
+    "details",
+    { className: "hm-missing bg-white rounded-2xl ios-card overflow-hidden" },
+    e.createElement("summary", { className: "cursor-pointer flex items-center gap-2 px-4 py-3 text-blue-900" },
+      e.createElement(ge, { size: 18, "aria-hidden": true }),
+      e.createElement("span", { className: "flex-1 font-semibold" }, "להשלמה מהשבוע האחרון"),
+      e.createElement("b", { className: "rounded-full bg-blue-50 px-3 tabular-nums" }, t.length),
+      e.createElement(we, { size: 18, "aria-hidden": true })),
     e.createElement(
       "div",
       { className: "divide-y divide-slate-100" },
