@@ -151,22 +151,27 @@ var F =
     : Promise.resolve(null);
 async function logoutAndClearCache() {
   // ניקוי המטמון מוחק גם שמירות שעוד לא הגיעו לשרת ("נשמר במכשיר") — קודם מחכים להן
-  let synced = await Promise.race([
-    fsWaitPending(P).then(() => !0, () => !0),
-    new Promise((res) => setTimeout(() => res(!1), 3000)),
-  ]);
+  const uidAtStart = D.currentUser?.uid;
+  let timer;
+  const synced = await Promise.race([
+    Promise.resolve().then(() => fsWaitPending(P)).then(() => !0, () => !1),
+    new Promise((res) => { timer = setTimeout(() => res(!1), 3000); }),
+  ]).finally(() => clearTimeout(timer));
   if (
     !synced &&
     !(await askConfirm(
-      "יש נוכחות ששמורה רק בטלפון ועוד לא נשלחה לשרת. התנתקות עכשיו תמחק אותה. להתנתק בכל זאת?",
+      "לא הצלחתי לוודא שכל הנוכחות נשלחה לשרת. התנתקות עכשיו עלולה למחוק נוכחות שנשמרה רק במכשיר. להתנתק בכל זאת?",
       { yes: "כן, להתנתק", no: "להישאר מחובר", danger: !0 },
     ))
   )
     return;
+  if (D.currentUser?.uid !== uidAtStart) return;
   try {
     await R(D);
   } catch (t) {
     console.warn("Sign-out failed:", t);
+    await askNotice("ההתנתקות נכשלה. הנתונים השמורים במכשיר לא נמחקו. נסו שוב.");
+    return;
   }
   // לא נוגעים במפתח [DEFAULT]: הוא של הלוח והתחרויות (אותו דומיין ופרויקט), ומחיקתו הוציאה גם משם.
   // השארית מהמעבר מהשם הישן כבר נמחקה פעם אחת בטעינה (authMigrated)
