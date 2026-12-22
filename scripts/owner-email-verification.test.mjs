@@ -1,0 +1,21 @@
+import { readFileSync } from 'node:fs';
+import { runInNewContext } from 'node:vm';
+import assert from 'node:assert/strict';
+const app=readFileSync(new URL('../part-b.js',import.meta.url),'utf8');
+const start=app.indexOf('async function readOwnEmailVerification(');
+const end=app.indexOf('function dt({',start);
+assert.ok(start>=0 && end>start);
+const src=app.slice(start,end);
+const fn=runInNewContext(src+'\nreadOwnEmailVerification');
+const mock=(ev,claim)=>{let calls=[];let u={uid:'test-owner',emailVerified:ev,async reload(){calls.push('reload')},async getIdTokenResult(force){assert.equal(force,true);calls.push('refresh');return {claims:{email_verified:claim}}}};return {u,a:{currentUser:u},calls}};
+let checks=0;async function test(name,test){await test();checks++;console.log('PASS',name)}
+await test('verified account and claim',async()=>{let x=mock(true,true);assert.equal(await fn(x.u,x.a),'verified');assert.deepEqual(x.calls,['reload','refresh'])});
+await test('unverified account and claim',async()=>{let x=mock(false,false);assert.equal(await fn(x.u,x.a),'unverified')});
+await test('mismatched claim fails closed',async()=>{let x=mock(true,false);assert.equal(await fn(x.u,x.a),'unavailable')});
+await test('missing claims fail closed',async()=>{let x=mock(true,undefined);assert.equal(await fn(x.u,x.a),'unavailable')});
+await test('wrong account does not make any request',async()=>{let x=mock(true,true);x.a.currentUser={uid:'other'};assert.equal(await fn(x.u,x.a),'unavailable');assert.equal(x.calls.length,0)});
+await test('signout during reload stops token refresh',async()=>{let x=mock(true,true);x.u.reload=async()=>{x.a.currentUser=null};assert.equal(await fn(x.u,x.a),'unavailable');assert.equal(x.calls.length,0)});
+await test('account changes during token refresh',async()=>{let x=mock(true,true);x.u.getIdTokenResult=async()=>{x.a.currentUser={uid:'other'};return {claims:{email_verified:true}}};assert.equal(await fn(x.u,x.a),'unavailable')});
+await test('network error fails closed',async()=>{let x=mock(true,true);x.u.reload=async()=>{throw Error('dummy network error')};assert.equal(await fn(x.u,x.a),'unavailable')});
+await test('admin-only drawer guard, profile must match own UID',()=>{let s=app;assert.ok(s.includes('a && authUser && PR?.id === authUser.uid &&\n          e.createElement(OwnEmailVerification'));assert.ok(s.includes('userName: s.name,\n        authUser: t,'));assert.ok(!/console\.|fetch\(|localStorage|sessionStorage|\.token\b/.test(src));});
+console.log(`${checks}/${checks} synthetic checks passed`);
