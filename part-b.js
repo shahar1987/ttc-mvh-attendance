@@ -1,20 +1,149 @@
-// טבעות כמו ב-Apple Health: חיצונית = נוכחות השבוע, פנימית = כמה מאימוני היום מולאו
-function ActivityRings({ outer, inner }) {
-  let ring = (r, w, pct, track, color) => {
-    let len = 2 * Math.PI * r,
-      v = Math.max(0, Math.min(100, pct || 0));
-    return [
-      e.createElement("circle", { key: "t", cx: 48, cy: 48, r, fill: "none", stroke: track, strokeWidth: w }),
-      v > 0 && e.createElement("circle", { key: "v", cx: 48, cy: 48, r, fill: "none", stroke: color, strokeWidth: w, strokeLinecap: "round", strokeDasharray: `${(len * v) / 100} ${len}`, transform: "rotate(-90 48 48)" }),
-    ];
-  };
-  return e.createElement(
-    "svg",
-    { width: 96, height: 96, viewBox: "0 0 96 96", "aria-hidden": "true", className: "shrink-0" },
-    ...ring(40, 12, outer, "#E4EEF9", "#3B82D6"),
-    ...ring(24, 10, inner, "#E3EFEB", "#447D6D"),
-  );
+// One entry per session and player. Only the supplied, role-scoped data is used.
+function hermonSessions(groups, players, records, cancellations, date) {
+  const day = new Date(date + "T12:00:00Z").getUTCDay();
+  const slots = new Map();
+  for (const group of groups) {
+    if (!Y(group) || !group.days.includes(day) || (group.createdDate && group.createdDate > date)) continue;
+    slots.set(group.id, { group, cancelled: !!findCancellation(cancellations, group.id, date), marks: new Map() });
+  }
+  for (const player of players) {
+    if (player.isActive && !player.deleted && !player.trial)
+      slots.get(player.groupId)?.marks.set(player.id, null);
+  }
+  for (const rec of records) {
+    if (rec.date !== date || !["Present", "Absent"].includes(rec.status)) continue;
+    const slot = slots.get(rec.groupId);
+    if (slot && !slot.cancelled && slot.marks.has(rec.playerId)) slot.marks.set(rec.playerId, rec.status);
+  }
+  return [...slots.values()].map(({ group, marks, cancelled }) => {
+    const values = [...marks.values()];
+    const size = values.length, left = values.filter((v) => !v).length;
+    return { group, cancelled, size, left, done: !cancelled && size > 0 && !left,
+      here: values.filter((v) => v === "Present").length };
+  }).sort((a, b) => (a.group.startTime || "99:99").localeCompare(b.group.startTime || "99:99") ||
+    a.group.name.localeCompare(b.group.name, "he"));
 }
+
+function hermonOffset(date, delta) {
+  return new Date(Date.parse(date + "T12:00:00Z") + delta * 86400000).toISOString().slice(0, 10);
+}
+
+function hermonTime() {
+  return new Intl.DateTimeFormat("en-GB", { timeZone: IL_TZ, hourCycle: "h23", hour: "2-digit", minute: "2-digit" }).format(new Date());
+}
+
+function hermonFocus(slots, time) {
+  const live = (s) => s.group.startTime && s.group.startTime <= time && s.group.endTime > time;
+  const pending = slots.filter((s) => !s.done);
+  const slot = pending.find(live) || pending.find((s) => s.group.startTime > time) ||
+    pending[0] || slots.find(live) || slots[slots.length - 1];
+  const title = !slot ? "לוח האימונים" : slot.done ? "הנוכחות נשמרה" :
+    live(slot) ? "אימון עכשיו" : slot.group.startTime > time ? "האימון הבא" : "נוכחות להשלמה";
+  return { slot, title };
+}
+
+function HermonList({ slots, date, today, open, readOnly }) {
+  const h = e.createElement;
+  return h("div", { className: "hm-list" }, slots.length ? slots.map((s) => {
+    const { group: g, cancelled, size, left, here, done } = s;
+    const future = date > today, pending = !future && !done && !cancelled && !readOnly;
+    const state = cancelled ? "בוטל" : future ? "מתוכנן" : done ? here + "/" + size + " הגיעו"
+      : left && left < size ? left + " לסימון" : readOnly ? "טרם דווח" : size ? "לסימון" : "לצפייה";
+    return h("button", { key: g.id, type: "button", disabled: future, className: "hm-row",
+      onClick: () => open(g.id, date) },
+      h("span", { className: "hm-hours", dir: "ltr" }, h("b", null, g.startTime || "—"), g.endTime),
+      h("span", { className: "hm-name" }, h("b", null, g.name), g.location),
+      h("span", { className: pending ? "hm-pending" : "" }, state),
+      !future && h(HermonArrow, { size: 16, "aria-hidden": true }));
+  }) : h("p", { className: "p-5 text-center text-slate-500" }, "אין אימונים ביום הזה"));
+}
+
+function HermonWeek({ groups, players, records, cancellations, open, close, readOnly }) {
+  const today = E(), start = hermonOffset(today, -new Date(today + "T12:00:00Z").getUTCDay());
+  const [date, pick] = b(today), dialog = e.useRef(null), h = e.createElement;
+  j(() => {
+    const el = dialog.current;
+    el.showModal();
+    return () => el.close();
+  }, []);
+  return h("dialog", { ref: dialog, className: "hm-dialog", "aria-label": "יומן האימונים",
+    onCancel: close, onClick: (ev) => { if (ev.target === dialog.current) close(); } },
+    h("div", { className: "p-4" },
+      h("div", { className: "hm-heading" }, h("h2", null, "יומן האימונים"),
+        h("button", { type: "button", onClick: close, "aria-label": "סגירה" }, h(T, { size: 20 }))),
+      h("div", { className: "hm-days" }, ie.map((name, i) => {
+        const d = hermonOffset(start, i);
+        return h("button", { key: d, type: "button", "aria-pressed": date === d, "aria-label": Ke(d),
+          onClick: () => pick(d) }, name + "׳", h("b", null, Number(d.slice(-2))));
+      })),
+      h("h3", { className: "py-3 font-bold" }, Ke(date)),
+      h(HermonList, { slots: hermonSessions(groups, players, records, cancellations, date), date, today,
+        readOnly, open: (id, d) => { close(); open(id, d); } })));
+}
+
+function HermonDay({ profile, groups, players, attendance, records, cancellations, open, calendar, readOnly }) {
+  const h = e.createElement, [detail, show] = b(null), [, tick] = b(0);
+  j(() => {
+    const timer = setInterval(() => tick((v) => v + 1), 60000);
+    return () => clearInterval(timer);
+  }, []);
+  const date = E(), slots = hermonSessions(groups, players, records, cancellations, date);
+  const valid = slots.filter((s) => !s.cancelled);
+  const { slot, title } = hermonFocus(valid, hermonTime()), group = slot?.group;
+  const from = hermonOffset(date, -6), ids = new Set(groups.map((g) => g.id));
+  const weekly = new Map();
+  for (const r of attendance) {
+    if (ids.has(r.groupId) && r.date >= from && r.date <= date)
+      weekly.set(JSON.stringify([r.date, r.groupId, r.playerId]), r.status);
+  }
+  const total = weekly.size, present = [...weekly.values()].filter((v) => v === "Present").length;
+  const size = valid.reduce((n, s) => n + s.size, 0), here = valid.reduce((n, s) => n + s.here, 0);
+  const missing = valid.reduce((n, s) => n + s.left, 0), done = valid.filter((s) => s.done).length;
+  const label = readOnly ? "צפייה בנוכחות" : slot?.done ? "לפרטי האימון" : "סימון נוכחות";
+  const first = String(profile.name || "").trim().split(/\s+/)[0];
+  const stats = [
+    ["נוכחות השבוע", total ? Math.round(100 * present / total) + "%" : "—", null,
+      total ? present + " הגעות מתוך " + total + " סימונים ב־7 הימים האחרונים, ללא היעדרויות מוצדקות" : "עדיין אין דיווחים בשבעת הימים האחרונים"],
+    ["הגיעו היום", here, size, (size - missing - here) + " נעדרו · " + missing + " ללא סימון. כל השתתפות בקבוצה נספרת בנפרד, ללא שחקני ניסיון."],
+    ["דיווחים מלאים", done, valid.length, "אימונים שבהם כל שחקני הסגל סומנו היום · " + (slots.length - valid.length) + " בוטלו"]
+  ];
+  return h("section", { className: "hm-day" },
+    h("div", { className: "hm-heading" },
+      h("div", null, h("h1", null, first ? "שלום, " + first : "שלום"), h("p", null, Ke(date))),
+      h("button", { type: "button", "aria-label": "יומן האימונים", onClick: calendar }, h(ge, { size: 22 }))),
+    h("div", { className: "hm-hero" },
+      h("span", null, title),
+      h("h2", null, group ? group.name : slots.length ? "אימוני היום בוטלו" : "יום ללא אימונים"),
+      group && group.startTime && h("div", null, h(HermonClock, { size: 16 }), h("bdi", { dir: "ltr" }, [group.startTime,group.endTime].filter(Boolean).join("–"))),
+      group?.location && h("div", null, h(HermonPin, { size: 16 }), group.location),
+      h("button", { type: "button", onClick: group ? () => open(group.id, date) : calendar },
+        h(group ? HermonCheck : ge, { size: 19 }), group ? label : "לכל השבוע")),
+    h("div", { className: "hm-stats" },
+      stats.map(([name, num, den], i) => h("button", { key: name, type: "button", "aria-expanded": detail === i,
+        onClick: () => show(detail === i ? null : i) },
+        h("strong", { dir: "ltr" }, num, den !== null && h("small", null, "/", den)), name)),
+      detail !== null && h("p", null, stats[detail][3])),
+    h("div", { className: "hm-heading" }, h("h2", null, "אימוני היום"),
+      h("button", { type: "button", onClick: calendar }, "לכל השבוע", h(HermonArrow, { size: 16 }))),
+    h(HermonList, { slots, date, today: date, open, readOnly }));
+}
+
+function HermonNav({ profile, view, navigate, calendar, menu }) {
+  const h = e.createElement, admin = isAdminRole(profile), viewer = isViewerRole(profile);
+  const allowed = (key) => menuItemVisible(STAFF_MENU_ITEMS.find((it) => it.key === key), admin, viewer, profile);
+  const items = [
+    allowed("dashboard") && ["dashboard", "בית", le],
+    ["calendar", "יומן", ge, calendar],
+    ["attendance", "נוכחות", HermonCheck],
+    allowed("groups") ? ["groups", "קבוצות", H] : ["after", "סיכום", he],
+    allowed("reports") ? ["reports", "דוחות", ReportsIcon] : ["menu", "עוד", Pe, menu]
+  ].filter(Boolean);
+  return h("nav", { className: "hm-nav no-print", "aria-label": "ניווט מהיר" },
+    items.map(([key, label, Icon, action]) => h("button", { key, type: "button",
+      "aria-current": view === key ? "page" : undefined,
+      onClick: action || (() => { if (view !== key) navigate(key); }) }, h(Icon, { size: 21 }), label)));
+}
+
 function roleKey(v) {
   let r = v && typeof v === "object" ? v.role : v;
   return (typeof r === "string" ? r : "").trim().toLowerCase();
@@ -2121,7 +2250,7 @@ function JoinOwnerScreen({ groups: G, players: PL }) {
                 { className: "grid grid-cols-[1fr_1fr_auto] gap-2" },
                 e.createElement(
                   "button",
-                  { disabled: busy === r.id || !gidOf(r), onClick: () => approve(r), className: "min-h-[48px] rounded-full bg-[#447D6D] text-white font-bold disabled:opacity-50" },
+                  { disabled: busy === r.id || !gidOf(r), onClick: () => approve(r), className: "min-h-[48px] rounded-full bg-emerald-600 text-white font-bold disabled:opacity-50" },
                   ms.length ? "בכל זאת ילד חדש — להוסיף" : "הוספה לקבוצה",
                 ),
                 e.createElement(
@@ -2145,7 +2274,7 @@ function JoinOwnerScreen({ groups: G, players: PL }) {
           e.createElement("input", {
             type: "checkbox",
             checked: on,
-            className: "w-6 h-6 accent-[#447D6D]",
+            className: "w-6 h-6 accent-emerald-600",
             onChange: (ev) => save(ev.target.checked ? { enabled: !0, code: cfg.code || newCode() } : { enabled: !1 }),
           }),
         ),
@@ -2157,11 +2286,11 @@ function JoinOwnerScreen({ groups: G, players: PL }) {
               "button",
               {
                 onClick: () => navigator.clipboard && navigator.clipboard.writeText(link).then(() => (setCopied(!0), setTimeout(() => setCopied(!1), 2e3))),
-                className: "min-h-[48px] rounded-full bg-[#2F6DB5] text-white font-bold",
+                className: "min-h-[48px] rounded-full bg-blue-900 text-white font-bold",
               },
               copied ? "הועתק ✓" : "העתקת קישור",
             ),
-            e.createElement("a", { href: `${JOIN_URL}/print?k=${cfg.code}`, target: "_blank", rel: "noopener", className: "min-h-[48px] rounded-full bg-[#447D6D] text-white font-bold grid place-items-center" }, "דף להדפסה"),
+            e.createElement("a", { href: `${JOIN_URL}/print?k=${cfg.code}`, target: "_blank", rel: "noopener", className: "min-h-[48px] rounded-full bg-emerald-600 text-white font-bold grid place-items-center" }, "דף להדפסה"),
             e.createElement(
               "button",
               {
@@ -3345,7 +3474,7 @@ function GroupInsights({ group: g, players: roster, attendance: all }) {
             w.pct === null
               ? e.createElement("span", { className: "text-xs text-slate-400 mb-1" }, "–")
               : e.createElement("div", {
-                  className: `w-full max-w-[28px] rounded-t-md rounded-b-sm ${w === latest ? "bg-[#2F6DB5]" : "bg-[#D3E3F6]"}`,
+                  className: `w-full max-w-[28px] rounded-t-md rounded-b-sm ${w === latest ? "bg-blue-900" : "bg-emerald-100"}`,
                   style: { height: Math.max(w.pct, 3) + "%" },
                 }),
           ),
@@ -3368,7 +3497,7 @@ function GroupInsights({ group: g, players: roster, attendance: all }) {
         e.createElement(
           "span",
           { className: "flex items-center gap-2" },
-          e.createElement("span", { className: "inline-block w-3 h-3 rounded-[3px] bg-[#8FBDB0]" }),
+          e.createElement("span", { className: "inline-block w-3 h-3 rounded-[3px] bg-emerald-300" }),
           "הגיע",
           e.createElement("span", { className: "inline-block w-3 h-3 rounded-[3px] border-2 border-red-400 bg-white" }),
           "לא הגיע",
@@ -3386,7 +3515,7 @@ function GroupInsights({ group: g, players: roster, attendance: all }) {
               e.createElement("span", {
                 key: c.d,
                 title: shortDate(c.d) + " · " + (c.st === "Present" ? "הגיע" : c.st === "Absent" ? "לא הגיע" : "אין רישום"),
-                className: `w-4 h-4 rounded-[4px] ${c.st === "Present" ? "bg-[#8FBDB0]" : c.st === "Absent" ? "border-2 border-red-400 bg-white" : "bg-slate-100"}`,
+                className: `w-4 h-4 rounded-[4px] ${c.st === "Present" ? "bg-emerald-300" : c.st === "Absent" ? "border-2 border-red-400 bg-white" : "bg-slate-100"}`,
               }),
             ),
           ),
@@ -3427,7 +3556,7 @@ function re({
     minDate = "2026-09-07",
     [selDate, setSelDate] = b(ID || defDay),
     [, setDayTick] = b(""),
-    [showDatePicker, setShowDatePicker] = b(!!ID),
+    [showDatePicker, setShowDatePicker] = b(!!ID && ID !== defDay),
     m = selDate,
     isPast = m !== today,
     o = l.some((p) => p.groupId === t.id && p.date === m),
@@ -3508,7 +3637,7 @@ function re({
     let dateKey = t.id + "|" + (ID || "") + "|" + (IN || 0);
     if (prevDateKey.current !== dateKey) {
       setSelDate(ID || defDay);
-      setShowDatePicker(!!ID);
+      setShowDatePicker(!!ID && ID !== defDay);
     }
     prevDateKey.current = dateKey;
   }, [t.id, ID, IN]);
@@ -3918,7 +4047,7 @@ function re({
         { className: "px-1 text-right" },
         e.createElement(
           "h2",
-          { className: "text-[30px] font-extrabold text-blue-950 leading-tight" },
+          { className: "text-2xl font-bold text-blue-950 leading-tight" },
           isPast ? `מי לא הגיע ב־${Ke(m)}?` : "מי לא הגיע?",
         ),
         e.createElement(
@@ -3929,7 +4058,7 @@ function re({
       ),
     e.createElement(
       "div",
-      { className: "bg-white rounded-xl border border-slate-200 p-4" },
+      { className: "hm-att-card bg-white rounded-xl border border-slate-200 p-4" },
       e.createElement(
         "div",
         { className: "flex items-center justify-between" },
@@ -3969,7 +4098,7 @@ function re({
           "div",
           {
             className:
-              "mt-2 pt-2 border-t border-slate-100 text-xs text-slate-500 text-right",
+              "hm-att-count mt-2 pt-2 border-t border-slate-100 text-xs text-slate-500 text-right",
           },
           "הגיעו ",
           I,
@@ -4145,7 +4274,7 @@ function re({
                 "span",
                 {
                   "aria-hidden": "true",
-                  className: `w-[30px] h-[30px] rounded-full grid place-items-center shrink-0 text-sm font-bold ${absent ? "bg-red-50 border-2 border-red-400 text-red-500" : w === "Present" ? "bg-[#447D6D] text-white" : "bg-white border-2 border-slate-300"}`,
+                  className: `w-[30px] h-[30px] rounded-full grid place-items-center shrink-0 text-sm font-bold ${absent ? "bg-red-50 border-2 border-red-400 text-red-500" : w === "Present" ? "bg-emerald-600 text-white" : "bg-white border-2 border-slate-300"}`,
                 },
                 absent ? "✕" : w === "Present" ? "✓" : "",
               ),
@@ -4249,7 +4378,7 @@ function re({
       "div",
       {
         className:
-          "sticky bottom-0 -mx-1 px-1 pb-1 pt-2 bg-gradient-to-t from-slate-50 via-slate-50",
+          "hm-save sticky bottom-0 -mx-1 px-1 pb-1 pt-2 bg-gradient-to-t from-slate-50 via-slate-50",
       },
       u
         ? e.createElement(
@@ -4258,7 +4387,7 @@ function re({
               onClick: A,
               disabled: g || n.length === 0 || offDayEmpty,
               className:
-                "w-full bg-[#2F6DB5] disabled:opacity-60 text-white text-lg font-bold rounded-2xl py-4 active:scale-[0.98] transition-transform shadow-lg",
+                "w-full bg-blue-900 disabled:opacity-60 text-white text-lg font-bold rounded-2xl py-4 active:scale-[0.98] transition-transform shadow-lg",
             },
             g
               ? "שומר…"
@@ -4300,6 +4429,7 @@ function mt({
   pendingNonce: IN,
   readOnly: RO,
   onOpenPayments: OP,
+  calendar,
   loadError: LE,
 }) {
   let [editGroup, setEditGroup] = b(null),
@@ -4322,19 +4452,8 @@ function mt({
         C = N(r) - N(y);
       return C !== 0 ? C : r.name.localeCompare(y.name, "he");
     }),
-    todayGroups = g.filter((r) => ee(r)),
-    otherGroups = g.filter((r) => !ee(r)),
+    otherGroups = g,
     countIn = (r) => a.filter((d) => d.groupId === r.id && d.isActive && !d.deleted).length,
-    activeCount = countUniqueActivePlayers(a.filter((d) => c.some((r) => r.id === d.groupId))),
-    weekFrom = (() => {
-      let d = new Date(u + "T00:00:00");
-      d.setDate(d.getDate() - 6);
-      return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-    })(),
-    weekRecs = l.filter((r) => r.date >= weekFrom && r.date <= u && c.some((gr) => gr.id === r.groupId)),
-    weekPct = weekRecs.length
-      ? Math.round((100 * weekRecs.filter((r) => r.status === "Present").length) / weekRecs.length)
-      : null,
     // אותה ספירה כמו במסך "מי לא משלם"
     notPayingCount = OP
       ? a.filter(
@@ -4413,37 +4532,8 @@ function mt({
           "div",
           { className: "px-4 pt-4 pb-6 flex flex-col gap-4 lg:grid lg:grid-cols-2 lg:items-start" },
           e.createElement("div", { className: "contents lg:flex lg:flex-col lg:gap-4 lg:min-w-0" },
-          // 28.10: מסך הפתיחה בסגנון Apple Health — כותרת "היום", טבעות, ואז האימונים של היום.
-          e.createElement(
-            "div",
-            { className: "px-1" },
-            e.createElement("div", { className: "text-sm font-semibold text-slate-500" }, "יום ", We[new Date().getDay()], ", ", new Date().toLocaleDateString("he-IL", { day: "numeric", month: "long" })),
-            e.createElement("h1", { className: "text-[34px] font-extrabold text-blue-950 leading-tight" }, "היום"),
-          ),
-          e.createElement(
-            "div",
-            { className: "rounded-2xl bg-white ios-card p-4 flex items-center gap-5" },
-            e.createElement(ActivityRings, {
-              outer: weekPct,
-              inner: todayGroups.length ? (100 * todayGroups.filter((r) => f(r) || fc(r)).length) / todayGroups.length : 0,
-            }),
-            e.createElement(
-              "div",
-              { className: "flex-1 min-w-0 grid gap-2.5" },
-              e.createElement(
-                "div",
-                null,
-                e.createElement("div", { className: "text-[28px] font-extrabold leading-none text-[#2F6DB5] tabular-nums" }, weekPct == null ? "—" : weekPct + "%"),
-                e.createElement("div", { className: "text-sm font-semibold text-slate-500 mt-1" }, "נוכחות השבוע"),
-              ),
-              e.createElement(
-                "div",
-                null,
-                e.createElement("div", { className: "text-[28px] font-extrabold leading-none text-emerald-700 tabular-nums" }, todayGroups.filter((r) => f(r) || fc(r)).length, "/", todayGroups.length),
-                e.createElement("div", { className: "text-sm font-semibold text-slate-500 mt-1" }, "אימונים מולאו היום \xB7 ", activeCount, " שחקנים"),
-              ),
-            ),
-          ),
+          e.createElement(HermonDay, { profile: t, groups: c, players: a, attendance: l, records: RA || l,
+            cancellations: CX, open: onFillDate, calendar, readOnly: RO }),
           (myMissing.length > 0 || (OP && notPayingCount > 0)) &&
             e.createElement(
               "div",
@@ -4453,46 +4543,6 @@ function mt({
               OP && notPayingCount > 0 &&
                 e.createElement("button", { onClick: OP, className: "rounded-full bg-red-50 text-red-700 text-sm font-semibold px-3 min-h-[36px]" }, notPayingCount, " לא שילמו ‹"),
             ),
-          e.createElement(
-            "h2",
-            { className: "text-xl font-extrabold text-blue-950 px-1 -mb-1 mt-1" },
-            "האימונים של היום",
-          ),
-          todayGroups.length === 0 &&
-            e.createElement(
-              "div",
-              { className: "rounded-xl bg-white border border-slate-200 px-4 py-4 text-center text-slate-600" },
-              "אין אימון היום",
-            ),
-          todayGroups.map((r) => {
-            let y = f(r),
-              cx = fc(r);
-            return e.createElement(
-              "button",
-              {
-                key: r.id,
-                onClick: () => onSelectGroup(r.id),
-                className: "rounded-2xl px-4 py-4 flex items-center gap-3 text-right bg-white ios-card active:scale-[0.99] transition-transform",
-              },
-              e.createElement(
-                "div",
-                { className: "flex-1 min-w-0" },
-                e.createElement("div", { className: "text-lg font-bold text-blue-950 truncate" }, r.name),
-                e.createElement("div", { className: "text-sm text-slate-500 truncate tabular-nums" }, r.startTime ? r.startTime + "-" + r.endTime : q(r), " \xB7 ", countIn(r), " שחקנים"),
-              ),
-              y || cx
-                ? e.createElement(
-                    "span",
-                    { className: `shrink-0 text-sm font-semibold px-3.5 py-2 rounded-full ${cx ? "bg-slate-100 text-slate-500" : "bg-emerald-50 text-emerald-700"}` },
-                    cx ? "בוטל" : "נשמר ✓",
-                  )
-                : e.createElement(
-                    "span",
-                    { className: "shrink-0 min-h-[44px] px-5 rounded-full bg-[#2F6DB5] text-white font-bold flex items-center" },
-                    "מילוי",
-                  ),
-            );
-          }),
           e.createElement(MissingDaysCard, {
             items: myMissing,
             actionLabel: "מילוי",
@@ -4505,7 +4555,7 @@ function mt({
               e.createElement(
                 "summary",
                 { className: "cursor-pointer min-h-[52px] px-4 flex items-center justify-between gap-2 font-semibold text-blue-950" },
-                todayGroups.length ? "שאר הקבוצות" : "כל הקבוצות",
+                "כל הקבוצות",
                 e.createElement("span", { className: "shrink-0 min-w-[28px] text-center rounded-full px-2 py-0.5 text-xs font-bold bg-slate-100 text-slate-600" }, otherGroups.length),
               ),
               e.createElement(
@@ -4775,6 +4825,7 @@ function Q() {
     dataError = aError ? "לא ניתן לטעון את נתוני הנוכחות (" + (aError.code || aError.message || aError) + "). רענן את הדף לפני שמירה." : "",
     coreLoading = iLoading || cLoading || aLoading || xLoading,
     booting = t === void 0 || (t && s === void 0) || (t && s && coreLoading),
+    [calendarOpen, setCalendarOpen] = b(false),
     [m, o] = b("dashboard"),
     [attGroupId, setAttGroupId] = b(null),
     [pendingDate, setPendingDate] = b(null),
@@ -4829,6 +4880,7 @@ function Q() {
   // מעבר רך בין מסכים: התוכן החדש עולה בעדינות למקומו. לא מרכיבים את המסך מחדש — סימונים שלא נשמרו נשארים.
   j(() => {
     let el = screenRef.current;
+    if (el) window.scrollTo(0, 0);
     if (!el || !el.animate || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
     el.animate([{ opacity: 0, transform: "translateY(12px)" }, { opacity: 1, transform: "none" }], { duration: 380, easing: "cubic-bezier(.32,.72,0,1)" });
   }, [m, attGroupId]);
@@ -5010,7 +5062,11 @@ function Q() {
       ),
     );
   let r = isAdminRole(s),
-    vw = isViewerRole(s);
+    vw = isViewerRole(s),
+    scheduleGroups = r || vw ? liveGroups : liveGroups.filter((group) => isGroupCoach(group, s.id)),
+    calendar = () => setCalendarOpen(true),
+    home = m === "dashboard",
+    initials = (s.name || "").trim().split(/\s+/).slice(0, 2).map((part) => part[0]).join("");
   return e.createElement(
     "div",
     { dir: "rtl", className: "min-h-screen bg-slate-50" },
@@ -5018,47 +5074,21 @@ function Q() {
       "div",
       {
         className:
-          "max-w-md lg:max-w-none mx-auto lg:ml-0 lg:mr-72 min-h-screen bg-slate-50 relative shadow-sm lg:shadow-none",
+          "hm-shell lg:mr-72 min-h-screen bg-slate-50 relative",
       },
-      e.createElement(
-        "header",
-        {
-          className:
-            "sticky top-0 z-30 glass-bar text-blue-950 px-4 lg:px-8 py-2.5 flex items-center gap-3 no-print",
-        },
-        e.createElement("img", {
-          src: "./logo.png",
-          alt: "",
-          className: "w-10 h-10 rounded-xl bg-white p-0.5 shrink-0 order-last shadow-sm",
-        }),
-        e.createElement(
-          "button",
-          {
-            onClick: () => h(!0),
-            className:
-              "text-blue-900 shrink-0 min-w-[44px] min-h-[44px] rounded-full flex lg:hidden items-center justify-center active:bg-slate-200",
-            "aria-label": "תפריט",
-          },
-          e.createElement(Pe, { className: "w-6 h-6" }),
-        ),
-        e.createElement(
-          "div",
-          { className: "text-right flex-1 min-w-0" },
-          e.createElement(
-            "div",
-            { className: "text-xl font-bold leading-tight tracking-tight truncate" },
-            // הכותרת נגזרת מאותה רשימת תפריט (STAFF_MENU_ITEMS) — מקור אמת אחד לשמות המסכים
-            STAFF_MENU_ITEMS.find((it) => it.key === m)?.label || X,
-          ),
-          e.createElement(
-            "div",
-            { className: "text-sm text-slate-500 truncate lg:hidden" },
-            s.name,
-            " \xB7 ",
-            r ? "מנהל" : vw ? "צופה" : "מאמן",
-          ),
-        ),
-      ),
+      e.createElement("header", { className: "hm-top no-print" },
+        e.createElement("img", { src: "./logo.png", alt: "", width: 46, height: 46 }),
+        e.createElement("div", { className: "flex-1 min-w-0" },
+          e.createElement("div", { className: "text-xl font-bold leading-tight truncate" },
+            home ? "מבואות החרמון" : STAFF_MENU_ITEMS.find((it) => it.key === m)?.label || X),
+          e.createElement("div", { className: "text-sm text-slate-500 font-semibold truncate" },
+            home ? "טניס שולחן ע״ש רוני גלבוע" : "מבואות החרמון")),
+        home && canDo(s, "reports") && e.createElement("button", { type: "button",
+          "aria-label": "חיפוש שחקנים ועדכונים", onClick: () => document.getElementById("hm-tools")?.scrollIntoView({ block: "start" }) },
+          e.createElement(Ne, { size: 20 })),
+        e.createElement("button", { type: "button", className: "hm-menu", onClick: () => h(!0), "aria-label": "תפריט" },
+          e.createElement(Pe, { size: 22 })),
+        e.createElement("span", { className: "hm-avatar", title: s.name }, initials)),
       !g && e.createElement(ct, null),
       e.createElement("div", { className: "desk-screen" }, e.createElement(SectionTabs, { view: m, setView: goToScreen, isAdmin: r, isViewer: vw, profile: s })),
       dataError &&
@@ -5070,6 +5100,10 @@ function Q() {
       e.createElement(
         "div",
         { ref: screenRef, className: "desk-screen" },
+      home && (canDo(s, "reports") || vw) && e.createElement("div", { className: "hm-intro" },
+        e.createElement(HermonDay, { profile: s, groups: scheduleGroups, players: statPlayers,
+          attendance: statAtt, records: n, cancellations, open: goToGroupDate, calendar, readOnly: vw })),
+      home && e.createElement("div", { id: "hm-tools" }),
       m === "dashboard" &&
         e.createElement(OwnerBoard, {
           players: liveC,
@@ -5156,6 +5190,7 @@ function Q() {
           onEditPlayer: vw ? null : openEditPlayer,
           onWhatsapp: openWhatsapp,
           onAddPlayer: openAddPlayer,
+          calendar,
           selectedGroupId: attGroupId,
           onSelectGroup: goToGroup,
           onFillDate: goToGroupDate,
@@ -5167,6 +5202,9 @@ function Q() {
           loadError: !!aError,
         }),
       ),
+      e.createElement(HermonNav, { profile: s, view: m, navigate: goToScreen, calendar, menu: () => h(true) }),
+      calendarOpen && e.createElement(HermonWeek, { groups: scheduleGroups, players: statPlayers, records: n,
+        cancellations, open: goToGroupDate, close: () => setCalendarOpen(false), readOnly: vw }),
       e.createElement(dt, {
         open: x,
         onClose: () => h(!1),
