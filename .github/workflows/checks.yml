@@ -20,6 +20,8 @@ jobs:
       - uses: actions/setup-node@v5
         with:
           node-version: 22
+      - name: Attendance logout cache safety (synthetic)
+        run: node scripts/logout-cache-test.mjs
       - name: Agents tests
         working-directory: agents
         run: npm ci --no-audit --no-fund && npm test
