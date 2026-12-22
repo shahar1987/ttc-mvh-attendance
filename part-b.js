@@ -196,10 +196,10 @@ const APP_PERMISSIONS = [
 ];
 const ALL_PERMISSION_KEYS = APP_PERMISSIONS.map((p) => p.key);
 // ברירת מחדל לפי תפקיד — משמשת רק למשתמשים שעדיין לא הוגדרו להם הרשאות
-// פרטניות, כדי שאף אחד לא יאבד גישה שהייתה לו לפני השינוי הזה.
+// פרטניות. ברירת המחדל לא מעניקה גישה כללית לנתוני ילדים; מנהל בוחר אותה במפורש.
 const DEFAULT_PERMISSIONS_BY_ROLE = {
   admin: ALL_PERMISSION_KEYS,
-  viewer: ["reports", "phonebook", "competitions"],
+  viewer: ["competitions"],
   coach: ["competitions"],
   member: [],
 };
@@ -243,7 +243,7 @@ function menuItemVisible(it, isAdmin, isViewer, profile) {
     : it.noViewer && isViewer
       ? !1
       : it.perm
-      ? canDo(profile, it.perm) || (it.viewerToo && isViewer)
+      ? canDo(profile, it.perm)
       : !0;
 }
 // המסכים שהמשתמש רואה בתוך קבוצה, לפי הסדר שבקבוצה
@@ -278,7 +278,7 @@ function SectionTabs({ view, setView, isAdmin, isViewer, profile }) {
 
 function userPermissions(u) {
   if (isAdminRole(u)) return ALL_PERMISSION_KEYS;
-  if (u && Array.isArray(u.permissions))
+  if (u && (isCoachRole(u) || isViewerRole(u)) && Array.isArray(u.permissions))
     return u.permissions.filter((k) => ALL_PERMISSION_KEYS.includes(k));
   return DEFAULT_PERMISSIONS_BY_ROLE[roleKey(u)] || [];
 }
@@ -1387,7 +1387,7 @@ function ot({ users: t, groups: s, currentUserId: a, uid: uid }) {
         n(null);
       }
     },
-    staffUsers = t.filter((u) => !isMemberRole(u)),
+    staffUsers = t.filter((u) => isAdminRole(u) || isCoachRole(u) || isViewerRole(u)),
     // שיוכים ישנים: מי שמשויך לקבוצה אבל כבר אינו מאמן (למשל מאמן שהפך לצופה)
     staleRows = s
       .map((grp) => ({
@@ -4840,22 +4840,22 @@ function OwnerBoard({ players, groups, onEditPlayer, onOpenPayments, onOpenRepor
 
 function Q() {
   let { authUser: t, profile: s, profileError: a } = Ye(),
-    staffMode = !!s && !isMemberRole(s),
-    { data: l } = L("users", null, t?.uid, staffMode),
-    { data: i, loading: iLoading } = L("groups", null, t?.uid, staffMode),
-    // מאמן עם הרשאת דוחות או ניהול קבוצות רואה מסכים של כל המועדון — הוא טוען הכל, כמו מנהל
-    // (החוקים מתירים לצוות לקרוא הכל). אחרת הדשבורד והדוחות הראו "לא דווח" ו-0 שחקנים בשאר הקבוצות.
-    coachGroupIds =
-      s && !isAdminRole(s) && !isViewerRole(s) && !canDo(s, "reports") && !canDo(s, "manageGroups")
-        ? i.filter((g) => isGroupCoach(g, s.id)).map((g) => g.id)
-        : null,
+    staffMode = !!s && (isAdminRole(s) || isCoachRole(s) || isViewerRole(s)),
+    allRoster = canDo(s, "reports") || canDo(s, "manageGroups") || canDo(s, "phonebook") || canDo(s, "payments"),
+    allAttendance = canDo(s, "reports") || canDo(s, "manageGroups"),
+    { data: staffUsers } = L("users", null, t?.uid, staffMode && canDo(s, "manageGroups")),
+    l = canDo(s, "manageGroups") ? staffUsers : s ? [s] : [],
+    { data: i, loading: iLoading, error: iError } = L("groups", null, t?.uid, staffMode && (allRoster || isCoachRole(s)), undefined, !allRoster && isCoachRole(s)),
+    coachGroupIds = isCoachRole(s) ? i.filter((g) => isGroupCoach(g, s.id)).map((g) => g.id) : [],
+    rosterScope = allRoster ? null : coachGroupIds,
+    attendanceScope = allAttendance ? null : coachGroupIds,
     [histFrom, setHistFrom] = b(() => attHistoryFrom()),
-    { data: c, loading: cLoading } = L("players", coachGroupIds, t?.uid, staffMode),
-    { data: rawAttendance, loading: aLoading, error: aError } = L("attendance", coachGroupIds, t?.uid, staffMode, coachGroupIds ? undefined : ["date", ">=", histFrom]),
-    { data: cancellations, loading: xLoading } = L("cancellations", coachGroupIds, t?.uid, staffMode),
+    { data: c, loading: cLoading, error: cError } = L("players", rosterScope, t?.uid, staffMode),
+    { data: rawAttendance, loading: aLoading, error: aError } = L("attendance", attendanceScope, t?.uid, staffMode, attendanceScope ? undefined : ["date", ">=", histFrom]),
+    { data: cancellations, loading: xLoading, error: xError } = L("cancellations", attendanceScope, t?.uid, staffMode),
     [olderFrom, setOlderFrom] = b(null),
     [olderAtt, setOlderAtt] = b([]),
-    n = excludeCancelled(olderAtt.length ? olderAtt.concat(rawAttendance) : rawAttendance, cancellations),
+    n = excludeCancelled(allAttendance && olderAtt.length ? olderAtt.concat(rawAttendance) : rawAttendance, cancellations),
     // ילד בניסיון (trial) מופיע רק במסך הסימון ובספר הטלפונים; הדשבורד, הדוחות, הקבוצות והתשלומים לא רואים אותו
     trialIds = new Set(c.filter((p) => p.trial).map((p) => p.id)),
     statAllPlayers = trialIds.size ? c.filter((p) => !trialIds.has(p.id)) : c,
@@ -4867,7 +4867,8 @@ function Q() {
     // היעדרות מוצדקת (excused — מחלה וכו') לא נספרת: לא באחוזים, לא בהודעות להורים ולא ב"לא מגיעים"
     statAtt = onlyHeldTrainings(n).filter((r) => !r.excused && !trialIds.has(r.playerId)),
     // שגיאת האזנה לנוכחות: לא נותנים לסמן ולשמור על בסיס נתונים חסרים
-    dataError = aError ? "לא ניתן לטעון את נתוני הנוכחות (" + (aError.code || aError.message || aError) + "). רענן את הדף לפני שמירה." : "",
+    loadFailure = aError || cError || iError || xError,
+    dataError = loadFailure ? "לא ניתן לטעון את נתוני הנוכחות (" + (loadFailure.code || loadFailure.message || loadFailure) + "). רענן את הדף לפני שמירה." : "",
     coreLoading = iLoading || cLoading || aLoading || xLoading,
     booting = t === void 0 || (t && s === void 0) || (t && s && coreLoading),
     [calendarOpen, setCalendarOpen] = b(false),
@@ -4945,27 +4946,29 @@ function Q() {
     };
   }, []);
   // דוח על טווח שמתחיל לפני חלון ההאזנה של המנהל — טוענים את החלק הישן פעם אחת
-  let olderOn = staffMode && !coachGroupIds;
+  let olderOn = staffMode && allAttendance;
   j(() => {
-    if (!olderOn) return;
+    if (!olderOn) { setOlderFrom(null); setOlderAtt([]); return; }
     olderAttReq = (from) => setOlderFrom((cur) => (!cur || from < cur ? from : cur));
     return () => (olderAttReq = null);
   }, [olderOn]);
   j(() => {
     if (!olderFrom || !olderOn || olderFrom >= histFrom) return;
+    let active = true;
     fsGetDocs(
       fsQuery(M(P, "attendance"), fsWhere("date", ">=", olderFrom), fsWhere("date", "<", histFrom)),
     )
-      .then((snap) => setOlderAtt(snap.docs.map((d) => ({ id: d.id, ...d.data() }))))
-      .catch((err) => console.warn("older attendance load failed:", err));
-  }, [olderFrom, olderOn, histFrom]);
+      .then((snap) => active && setOlderAtt(snap.docs.map((d) => ({ id: d.id, ...d.data() }))))
+      .catch((err) => { if (active) { setOlderAtt([]); console.warn("older attendance load failed:", err); } });
+    return () => { active = false; };
+  }, [olderFrom, olderOn, histFrom, t?.uid]);
   if (
     (j(() => {
       s?.id && qe(s.id);
     }, [s?.id]),
     j(() => {
-      s && !isAdminRole(s) && !isViewerRole(s) && o("attendance");
-    }, [s?.role]),
+      s && !canDo(s, "reports") && o("attendance");
+    }, [s?.role, allAttendance, canDo(s, "reports")]),
     j(() => {
       let ignorePop = !1,
         onPop = async (ev) => {
@@ -5087,7 +5090,7 @@ function Q() {
     );
   }
   // פורטל ההורים הוסר: חשבון הורה/שחקן ישן רואה הודעה ויכול רק להתנתק
-  if (isMemberRole(s))
+  if (!staffMode)
     return e.createElement(
       "div",
       {
@@ -5098,7 +5101,7 @@ function Q() {
       e.createElement(
         "p",
         { className: "text-white text-sm leading-relaxed" },
-        "פורטל ההורים אינו פעיל יותר. לפרטים פנו למנהל המועדון.",
+        "אין לחשבון תפקיד צוות מורשה. לפרטים פנו למנהל המועדון.",
       ),
       e.createElement(
         "button",
@@ -5108,7 +5111,7 @@ function Q() {
     );
   let r = isAdminRole(s),
     vw = isViewerRole(s),
-    scheduleGroups = r || vw ? liveGroups : liveGroups.filter((group) => isGroupCoach(group, s.id)),
+    scheduleGroups = allAttendance ? liveGroups : liveGroups.filter((group) => isGroupCoach(group, s.id)),
     calendar = () => setCalendarOpen(true),
     home = m === "dashboard",
     initials = (s.name || "").trim().split(/\s+/).slice(0, 2).map((part) => part[0]).join("");
@@ -5145,11 +5148,11 @@ function Q() {
       e.createElement(
         "div",
         { ref: screenRef, className: "desk-screen" },
-      home && (canDo(s, "reports") || vw) && e.createElement("div", { className: "hm-intro" },
+      home && canDo(s, "reports") && e.createElement("div", { className: "hm-intro" },
         e.createElement(HermonDay, { profile: s, groups: scheduleGroups, players: statPlayers,
           attendance: statAtt, records: n, cancellations, open: goToGroupDate, calendar, readOnly: vw })),
       home && e.createElement("div", { id: "hm-tools" }),
-      m === "dashboard" &&
+      canDo(s, "reports") && m === "dashboard" &&
         e.createElement(OwnerBoard, {
           players: liveC,
           groups: liveGroups,
@@ -5162,7 +5165,7 @@ function Q() {
             ? (p) => (p.trial ? (vw ? null : openEditPlayer(p)) : (setReportPick({ id: p.id, n: Date.now() }), goToScreen("reports")))
             : null,
         }),
-      (canDo(s, "reports") || vw) &&
+      canDo(s, "reports") &&
         m === "dashboard" &&
         e.createElement(st, {
           users: l,
@@ -5179,7 +5182,7 @@ function Q() {
           readOnly: vw,
           isAdmin: r,
         }),
-      (canDo(s, "manageGroups") || vw) &&
+      canDo(s, "manageGroups") &&
         m === "groups" &&
         e.createElement(it, { groups: i, users: l, players: statAllPlayers, readOnly: vw, isAdmin: r }),
       canDo(s, "phonebook") &&
@@ -5216,7 +5219,7 @@ function Q() {
         e.createElement(ImportScreen, { groups: liveGroups, players: c }),
       m === "after" &&
         e.createElement(PostTrainingScreen, {
-          groups: liveGroups,
+          groups: scheduleGroups,
           players: statPlayers,
           attendance: statAtt,
           onWhatsapp: vw ? null : openWhatsapp,
@@ -5225,7 +5228,7 @@ function Q() {
       m === "attendance" &&
         e.createElement(mt, {
           profile: s,
-          groups: liveGroups,
+          groups: scheduleGroups,
           players: statPlayers,
           attendance: statAtt,
           rosterPlayers: c,
@@ -5244,7 +5247,7 @@ function Q() {
           cancellations,
           readOnly: vw,
           onOpenPayments: canDo(s, "payments") ? () => goToScreen("payments") : null,
-          loadError: !!aError,
+          loadError: !!loadFailure,
         }),
       ),
       e.createElement(HermonNav, { profile: s, view: m, navigate: goToScreen, calendar, menu: () => h(true) }),

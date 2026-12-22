@@ -8,12 +8,12 @@
     "test": "bash build.sh && cd .. && e2e/node_modules/.bin/firebase emulators:exec --only firestore,auth --project demo-ttcmh \"node e2e/marking.test.mjs\""
   },
   "dependencies": {
-    "esbuild": "0.21.5",
-    "firebase": "10.12.2",
-    "firebase-tools": "^14.0.0",
+    "esbuild": "0.28.2",
+    "firebase": "13.5.1",
+    "firebase-tools": "16.0.1",
     "http-server": "14.1.1",
     "lucide-react": "0.383.0",
-    "playwright": "1.47.0",
+    "playwright": "1.66.1",
     "react": "18.3.1",
     "react-dom": "18.3.1",
     "tailwindcss": "3.4.10"

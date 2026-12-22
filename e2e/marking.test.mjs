@@ -44,14 +44,18 @@ if (!signup.localId) throw new Error('auth emulator signUp failed: ' + JSON.stri
 const UID = signup.localId;
 await put(`users/${UID}`, { role: 'Coach', name: 'מאמן תרגול' });
 await put('groups/gE2E', { name: 'קבוצת תרגול', coachId: UID, coachIds: [UID], days: [0, 1, 2, 3, 4, 5, 6] });
+await put('groups/gOther', { name: 'קבוצה של מאמן אחר', coachId: 'otherCoach', coachIds: ['otherCoach'], days: [0, 1, 2, 3, 4, 5, 6] });
+await put('players/other', { name: 'שחקן מחוץ לקבוצה', groupId: 'gOther', isActive: true });
 const PLAYERS = { pA: 'שחקן תרגול א', pB: 'שחקן תרגול ב', pC: 'שחקן תרגול ג' };
 for (const [id, name] of Object.entries(PLAYERS)) await put(`players/${id}`, { name, groupId: 'gE2E', isActive: true });
 
 // --- שרת סטטי לעותק הבדיקה ---
-const server = spawn('e2e/node_modules/.bin/http-server', [ 'e2e/site', '-p', String(SITE_PORT), '-a', '127.0.0.1', '--silent', '-c-1'], { stdio: 'inherit' });
+const server = process.env.E2E_PYTHON_SERVER
+  ? spawn('python3', ['-m', 'http.server', String(SITE_PORT), '--bind', '127.0.0.1', '--directory', 'e2e/site'], { stdio: 'ignore' })
+  : spawn('e2e/node_modules/.bin/http-server', ['e2e/site', '-p', String(SITE_PORT), '-a', '127.0.0.1', '--silent', '-c-1'], { stdio: 'inherit' });
 await new Promise((r) => setTimeout(r, 2500));
 
-const browser = await chromium.launch();
+const browser = await chromium.launch(process.env.E2E_CHROMIUM ? { executablePath: process.env.E2E_CHROMIUM } : {});
 const context = await browser.newContext({
   viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true,
   locale: 'he-IL', timezoneId: 'Asia/Jerusalem', serviceWorkers: 'block',
@@ -104,6 +108,10 @@ await step('השחקנים של הקבוצה מופיעים', async () => {
   }
   console.log(`      (מהלחיצה על התחברות עד רשימת השחקנים: ${((Date.now() - t0) / 1000).toFixed(1)} שניות)`);
   await page.screenshot({ path: `${OUT}/marking.png`, fullPage: true });
+});
+await step('נתוני הקבוצה האחרת אינם מוצגים למאמן', async () => {
+  if (await page.getByText('קבוצה של מאמן אחר', { exact: true }).count()) throw new Error('other group rendered');
+  if (await page.getByText('שחקן מחוץ לקבוצה', { exact: true }).count()) throw new Error('other player rendered');
 });
 await step('כולם מתחילים כ"הגיעו"', async () => {
   await page.getByRole('button', { name: 'כולם הגיעו · שמירה' }).waitFor({ timeout: 10000 });
