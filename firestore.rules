@@ -45,7 +45,8 @@ service cloud.firestore {
     // התפקיד נשמר באפליקציה כ-"Admin"/"Coach"/"Viewer"/"Member", אבל
     // ההשוואה כאן חסינה לאותיות גדולות/קטנות כדי שמסמך ישן לא ינעל אף אחד.
     function roleIs(r) {
-      return hasProfile() && me().get('role', '').lower() == r;
+      return hasProfile() && me().get('role', '') is string
+        && me().get('role', '').trim().lower() == r;
     }
 
     function isAdmin() {
@@ -60,21 +61,38 @@ service cloud.firestore {
       return !v.matches('[=+@\\t-].*');
     }
 
-    // צוות המועדון: מנהל, מאמן, צופה — כל מי שאינו הורה/שחקן.
-    // ההשוואה היא "שונה מ-member" ולא רשימה סגורה, בדיוק כמו isMemberRole
-    // שבקוד, כדי שתפקיד שנכתב בטעות לא ינעל משתמש קיים מחוץ למערכת.
+    // תפקיד לא מוכר או חסר נכשל סגור; אין הרשאה מכוח עצם קיום הפרופיל.
     function isTeam() {
-      return hasProfile() && me().get('role', '').lower() != 'member';
+      return hasProfile() && me().get('role', '') is string
+        && me().get('role', '').trim().lower() in ['admin', 'coach', 'viewer'];
     }
 
     // הרשאה פרטנית שהמנהל פותח לכל משתמש בנפרד, במסך "ניהול הרשאות".
     // הערכים: reports, payments, phonebook, manageGroups, competitions,
     //         sendMessages, access — זהים ל-APP_PERMISSIONS שבקוד.
     function hasPerm(p) {
-      return hasProfile() && (
-        me().get('role', '').lower() == 'admin' ||
-        p in me().get('permissions', [])
+      return isAdmin() || (
+        // הרשאת התחרויות של Member היא חריג קיים באפליקציה הנפרדת.
+        (isTeam() || (p == 'competitions' && roleIs('member')))
+        && me().get('permissions', []) is list
+        && p in me().get('permissions', [])
       );
+    }
+
+    // Global full player records require reports or group-management authority.
+    // Payment mapping retains club-wide group metadata, not cross-group player documents.
+    function canReadAllPlayers() {
+      return hasPerm('reports') || hasPerm('manageGroups');
+    }
+    function canReadAllGroups() {
+      return canReadAllPlayers() || hasPerm('payments');
+    }
+    function canReadAllAttendance() {
+      return hasPerm('reports') || hasPerm('manageGroups');
+    }
+    function assignedGroup(g) {
+      return roleIs('coach') && (g.get('coachId', '') == request.auth.uid
+        || request.auth.uid in g.get('coachIds', []));
     }
 
     function groupDoc(groupId) {
@@ -82,13 +100,10 @@ service cloud.firestore {
     }
 
     function isCoachOfGroup(groupId) {
-      return hasProfile()
+      return roleIs('coach')
         && groupId is string && groupId != ''
         && groupDoc(groupId) != null
-        // צופה או Member שנשארו ב-coachIds (למשל אחרי שהורידו להם את התפקיד) לא כותבים נוכחות
-        && !(me().get('role', '').trim().lower() in ['viewer', 'member'])
-        && (groupDoc(groupId).data.get('coachId', '') == request.auth.uid
-            || request.auth.uid in groupDoc(groupId).data.get('coachIds', []));
+        && assignedGroup(groupDoc(groupId).data);
     }
 
     // טקסט ששדות שחקן של מאמן יכולים להכיל. ההודעה "ברוכים הבאים" נשלחת אוטומטית מהמספר של הבעלים
@@ -121,11 +136,11 @@ service cloud.firestore {
 
     // ---------- משתמשים ----------
     // כל אחד קורא את הפרופיל של עצמו — בלי זה האפליקציה לא יכולה לדעת מי הוא.
-    // רשימת המשתמשים, עם שמות וטלפונים, נפתחת לצוות בלבד.
+    // רשימת המשתמשים, עם שמות וטלפונים, נפתחת למנהל ולמי שקיבל ניהול קבוצות במפורש.
     // רק מנהל משנה תפקידים והרשאות — אחרת מאמן יוכל להעניק לעצמו גישה לכל דבר.
     match /users/{userId} {
-      allow get: if isSignedIn() && (request.auth.uid == userId || isTeam());
-      allow list: if isTeam();
+      allow get: if isSignedIn() && (request.auth.uid == userId || hasPerm('manageGroups'));
+      allow list: if hasPerm('manageGroups');
 
       // הרשמה דרך קישור הזמנה: המוזמן יוצר לעצמו פרופיל של "Member" בלבד,
       // ורק אם הוא מצמיד אליו טוקן הזמנה חי. בלי הסעיף הזה אי אפשר להירשם
@@ -142,10 +157,10 @@ service cloud.firestore {
     }
 
     // ---------- קבוצות ----------
-    // שם, מקום, ימים ושעות. אין כאן פרטי שחקנים, וההורה בפורטל צריך את
-    // הקבוצה של הילד — ולכן הקריאה פתוחה לכל בעל פרופיל.
+    // שם, מקום, ימים ושעות. מאמן קורא את הקבוצות המשויכות אליו;
+    // הרשאות גלובליות מפורשות מאפשרות גישה למועדון כולו.
     match /groups/{groupId} {
-      allow read: if hasProfile();
+      allow read: if canReadAllGroups() || assignedGroup(resource.data);
       allow create, delete: if hasPerm('manageGroups');
       // מאמן רשאי לערוך את הקבוצה שלו, אבל לא להעביר אותה למאמן אחר
       allow update: if hasPerm('manageGroups')
@@ -155,9 +170,9 @@ service cloud.firestore {
     }
 
     // ---------- שחקנים ----------
-    // שם הילד, טלפון ההורה והשיוך לקבוצה. רשימת כל השחקנים היא לצוות בלבד,
-    // ולמי שהמנהל פתח לו במפורש הרשאת "תחרויות" (הייבוא באפליקציית התחרויות).
-    // הורה קורא רק את הכרטיסים של הילדים שקושרו אליו.
+    // שם הילד, טלפון ההורה והשיוך לקבוצה. מאמן רגיל קורא רק את הקבוצה שלו;
+    // גישה כללית מחייבת הרשאה מתאימה ומפורשת. הרשאת תחרויות לבדה אינה
+    // הרשאה לקרוא כרטיס שחקן מלא; ייבוא גלובלי דורש ייצוא מצומצם נפרד.
     // הרשאת payments נכללת בעריכה כי מסך "מי לא משלם" מסמן notPaying ומתקן שמות —
     // רק השדות האלה, ולא קבוצה, טלפון וכו' של כל שחקן במועדון (18.10).
     function paymentFieldsOnly() {
@@ -165,13 +180,13 @@ service cloud.firestore {
         .hasOnly(['notPaying', 'notPayingSource', 'paymentSettledAt', 'name']);
     }
     match /players/{playerId} {
-      allow get: if isTeam() || hasPerm('competitions') || isLinkedToPlayer(playerId);
-      allow list: if isTeam() || hasPerm('competitions');
+      allow read: if canReadAllPlayers() || isCoachOfGroup(resource.data.groupId);
       allow create: if hasPerm('manageGroups')
         || (isCoachOfGroup(request.resource.data.get('groupId', '')) && coachPlayerTextOk());
       // מאמן עורך רק שחקן שכבר בקבוצה שלו, ואינו מעביר אותו לקבוצה אחרת
       allow update: if hasPerm('manageGroups')
-        || (hasPerm('payments') && paymentFieldsOnly())
+        || (hasPerm('payments') && paymentFieldsOnly()
+            && (canReadAllPlayers() || isCoachOfGroup(resource.data.get('groupId', ''))))
         || (isCoachOfGroup(resource.data.get('groupId', ''))
             && request.resource.data.get('groupId', '') == resource.data.get('groupId', '')
             && coachPlayerTextOk());
@@ -179,8 +194,8 @@ service cloud.firestore {
     }
 
     // ---------- נוכחות ----------
-    // הדאטה הקריטית ביותר. הורה רואה רק את הנוכחות של הילדים המקושרים אליו;
-    // האפליקציה שואלת לפי playerId, והכלל נבדק על כל מסמך שמוחזר.
+    // מאמן קורא נוכחות בקבוצות שלו בלבד. הרשאות דוחות או ניהול קבוצות
+    // מפורשות מאפשרות קריאה כללית; קריאה של ילדים מקושרים בוטלה.
     // מחיקה — רק מנהל.
     // חוזה השמירה ביצירה (גם למנהל): מזהה המסמך הוא date_groupId_playerId
     // בדיוק כמו השדות שבו, והסטטוס Present או Absent.
@@ -210,7 +225,7 @@ service cloud.firestore {
     }
 
     match /attendance/{attendanceId} {
-      allow read: if isTeam() || isLinkedToPlayer(resource.data.get('playerId', ''));
+      allow read: if canReadAllAttendance() || isCoachOfGroup(resource.data.groupId);
       allow create: if attendanceValid(attendanceId)
         && (isAdmin()
             || isCoachOfGroup(request.resource.data.get('groupId', '')));
@@ -227,7 +242,7 @@ service cloud.firestore {
     // ביטול נוצר עם groupId, וביטול הביטול מוחק את אותו מסמך — ולכן
     // במחיקה ובעדכון בודקים את הקבוצה של המסמך הקיים ולא של הבקשה.
     match /cancellations/{id} {
-      allow read: if hasProfile();
+      allow read: if canReadAllAttendance() || isCoachOfGroup(resource.data.groupId);
       allow create: if isAdmin()
         || isCoachOfGroup(request.resource.data.get('groupId', ''));
       allow update: if isAdmin()
@@ -239,8 +254,8 @@ service cloud.firestore {
 
     // ---------- דוחות ----------
     // הדוחות מחושבים מהנתונים הקיימים ואין להם אוסף נפרד, ולכן ההרשאה
-    // 'reports' נאכפת בממשק בלבד. הנתונים עצמם מוגנים על ידי הכללים של
-    // attendance ו-players.
+    // 'reports' פותחת קריאה כללית של players ו-attendance גם בשרת;
+    // כללים אחרים מאפשרים רק היקף נדרש לפי תפקיד והרשאה.
 
     // ---------- בדיקת תשלומים ----------
     // נתוני תשלומים — רק למי שרואה את מסך "מי לא משלם" (PaymentsScreen נפתח רק עם הרשאת payments)
@@ -259,10 +274,10 @@ service cloud.firestore {
     }
 
     // ---------- הודעות המועדון ----------
-    // כל בעל פרופיל קורא (גם הורים), כותב רק מי שיש לו הרשאת הודעות,
+    // רק צוות מורשה קורא, כותב רק מי שיש לו הרשאת הודעות,
     // ועורך/מוחק רק המנהל או מי שכתב את ההודעה.
     match /announcements/{id} {
-      allow read: if hasProfile();
+      allow read: if isTeam();
       allow create: if hasPerm('sendMessages')
         && request.resource.data.get('authorUid', '') == request.auth.uid;
       // בעדכון הכותב לא מעביר את ההודעה לשם של מישהו אחר (בדיקת אבטחה 11.12.2026)
@@ -313,6 +328,7 @@ service cloud.firestore {
     function isJoinOwner() {
       // הבעלים מזוהה לפי האימייל (אותו גיבוב של system/boardOwner, נקבע בסקריפט) — גם מי שיש לו הרשאת תשלומים לא יכול "לתפוס" בעלות (ראו match /system)
       return isAdmin()
+        && request.auth.token.email_verified == true
         && request.auth.token.email is string
         && hashing.sha256(request.auth.token.email.lower().toUtf8()).toHexString().lower()
            == get(/databases/$(database)/documents/system/boardOwner).data.hash;
@@ -343,9 +359,9 @@ service cloud.firestore {
     // יכולה להתקרב למגבלת המסמך של Firestore עצמו (1MiB), וכל מגבלה נמוכה
     // ממנה עלולה לחסום שמירה אמיתית באמצע תחרות.
     match /tournaments/{id} {
-      // קריאה — לצוות ולמי שיש לו גישה לתחרויות. התחרות מחזיקה שמות מלאים של
-      // ילדים וקבוצות אימון, אז חשבון Member לא קורא (הוחלט 15.11.2026).
-      allow read: if isTeam() || canCompete();
+      // קריאה — רק לבעלי הרשאת תחרויות. התחרות מחזיקה שמות מלאים של
+      // ילדים וקבוצות אימון ולכן אין קריאה מכוח היות המשתמש צוות בלבד.
+      allow read: if canCompete();
       // רק מי שיש לו גישה לתחרויות באפליקציה (canCompete). חשבון Member לא כותב.
       allow create, update: if canCompete()
         && request.resource.data.get('state', '') is string;

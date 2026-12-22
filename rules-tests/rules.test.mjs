@@ -24,6 +24,14 @@ await env.withSecurityRulesDisabled(async (c) => {
   await setDoc(doc(d, 'users/payer'), { role: 'Viewer', name: 'גזבר', permissions: ['payments'] });
   await setDoc(doc(d, 'users/coachNew'),  { role: 'Coach', name: 'מאמן חדש' });
   await setDoc(doc(d, 'users/coachNoComp'), { role: 'Coach', name: 'מאמן בלי תחרויות', permissions: [] });
+  await setDoc(doc(d, 'users/unknown'), { role: 'unexpected', permissions: ['reports', 'manageGroups', 'payments', 'competitions'] });
+  await setDoc(doc(d, 'users/noRole'), { permissions: ['reports', 'manageGroups'] });
+  await setDoc(doc(d, 'users/blankViewer'), { role: 'Viewer' });
+  await setDoc(doc(d, 'users/reportCoach'), { role: 'Coach', permissions: ['reports'] });
+  await setDoc(doc(d, 'users/phoneCoach'), { role: 'Coach', permissions: ['phonebook'] });
+  await setDoc(doc(d, 'users/payCoach'), { role: 'Coach', permissions: ['payments', 'competitions'] });
+  await setDoc(doc(d, 'users/globalPayer'), { role: 'Coach', permissions: ['reports', 'payments'] });
+  await setDoc(doc(d, 'users/memberStale'), { role: 'Member', permissions: ['reports', 'manageGroups'] });
   await setDoc(doc(d, 'users/parent1'), { role: 'Member', name: 'הורה', phone: '0500000009' });
   await setDoc(doc(d, 'users/parent2'), { role: 'Member', name: 'הורה אחר' });
   // צופה שנשאר ברשימת המאמנים של קבוצה, ו-Member שנפתחה לו רק הרשאת תחרויות
@@ -33,6 +41,8 @@ await env.withSecurityRulesDisabled(async (c) => {
 
   await setDoc(doc(d, 'groups/gA'), { name: 'קבוצה א', coachId: 'coachA', coachIds: ['coachA'] });
   await setDoc(doc(d, 'groups/gB'), { name: 'פרקינסון', coachId: 'coachB', coachIds: ['coachB'] });
+  await setDoc(doc(d, 'groups/gScope'), { name: 'קבוצת דמה מוגבלת', coachId: 'phoneCoach', coachIds: ['phoneCoach','payCoach'] });
+  await setDoc(doc(d, 'players/pScope'), { name: 'שחקן דמה', groupId: 'gScope' });
 
   await setDoc(doc(d, 'players/p1'), { name: 'ילד א', groupId: 'gA', parentPhone: '0500000009' });
   await setDoc(doc(d, 'players/p2'), { name: 'ילד ב', groupId: 'gB', parentPhone: '0500000010' });
@@ -93,7 +103,7 @@ await t('כן קורא את הפרופיל של עצמו', () => assertSucceeds(
 await t('לא קורא יותר את כרטיס הילד המקושר', () => assertFails(getDoc(doc(as('parent1'), 'players/p1'))));
 await t('לא קורא יותר את הנוכחות של הילד המקושר', () => assertFails(getDocs(query(collection(as('parent1'), 'attendance'), where('playerId', 'in', ['p1'])))));
 await t('לא קורא את הקישורים של עצמו', () => assertFails(getDocs(query(collection(as('parent1'), 'links'), where('uid', '==', 'parent1')))));
-await t('כן קורא קבוצות והודעות', async () => { await assertSucceeds(getDocs(collection(as('parent1'), 'groups'))); await assertSucceeds(getDocs(collection(as('parent1'), 'cancellations'))); });
+await t('פורטל ההורים הוסר: לא קורא קבוצות וביטולים', async () => { await assertFails(getDocs(collection(as('parent1'), 'groups'))); await assertFails(getDocs(collection(as('parent1'), 'cancellations'))); });
 await t('לא קורא תחרויות ולא כותב (Member בלי הרשאת תחרויות)', async () => { await assertFails(getDocs(collection(as('parent1'), 'tournaments'))); await assertFails(getDoc(doc(as('parent1'), 'tournaments/t1'))); await assertFails(setDoc(doc(as('parent1'), 'tournaments/t9'), { name: 'חדש' })); });
 
 console.log('\n— מאמן —');
@@ -113,13 +123,68 @@ await t('צופה שנשאר ב-coachIds לא כותב נוכחות', () => asse
 await t('צופה שנשאר ב-coachIds לא יוצר שחקן', () => assertFails(setDoc(doc(as('viewerCoach'), 'players/pvNew'), { name: 'ילד', groupId: 'gV', isActive: true })));
 await t('משתמש בלי פרופיל לא קורא תחרויות', () => assertFails(getDocs(collection(as('ghostNoProfile'), 'tournaments'))));
 await t('Member עם הרשאת תחרויות מפורשת קורא תחרויות', () => assertSucceeds(getDocs(collection(as('memberComp'), 'tournaments'))));
-await t('כן קורא את רשימת השחקנים והמשתמשים', async () => { await assertSucceeds(getDocs(collection(as('coachA'), 'players'))); await assertSucceeds(getDocs(collection(as('coachA'), 'users'))); });
+await t('מאמן קורא שחקנים ונוכחות בקבוצה שלו בלבד', async () => {
+  const db = as('coachA');
+  await assertSucceeds(getDoc(doc(db, 'players/p1')));
+  await assertSucceeds(getDocs(query(collection(db, 'players'), where('groupId', 'in', ['gA']))));
+  await assertSucceeds(getDocs(query(collection(db, 'attendance'), where('groupId', 'in', ['gA']))));
+  await assertSucceeds(getDocs(query(collection(db, 'cancellations'), where('groupId', 'in', ['gA']))));
+  await assertFails(getDoc(doc(db, 'players/p2')));
+  await assertFails(getDoc(doc(db, A2)));
+  await assertFails(getDocs(collection(db, 'players')));
+  await assertFails(getDocs(collection(db, 'attendance')));
+  await assertFails(getDocs(collection(db, 'users')));
+  await assertFails(getDoc(doc(db, 'users/coachB')));
+  await assertFails(getDocs(query(collection(db, 'players'), where('groupId', 'in', ['gA', 'gB']))));
+});
+await t('שאילתות הקבוצות של המאמן: קבוצה שלו, לא קבוצה של אחר', async () => {
+  const db = as('coachA');
+  await assertSucceeds(getDoc(doc(db, 'groups/gA')));
+  await assertSucceeds(getDocs(query(collection(db, 'groups'), where('coachId', '==', 'coachA'))));
+  await assertSucceeds(getDocs(query(collection(db, 'groups'), where('coachIds', 'array-contains', 'coachA'))));
+  await assertFails(getDoc(doc(db, 'groups/gB')));
+  await assertFails(getDocs(collection(db, 'groups')));
+});
+await t('הרשאות לא מוכרות, חסרות או ישנות של Member לא עוקפות את הגבולות', async () => {
+  for (const uid of ['unknown', 'noRole', 'memberStale', 'blankViewer']) {
+    const db = as(uid);
+    await assertFails(getDocs(collection(db, 'players')));
+    await assertFails(getDoc(doc(db, 'players/p1')));
+    await assertFails(getDocs(collection(db, 'attendance')));
+    await assertFails(getDocs(collection(db, 'users')));
+    await assertFails(getDocs(collection(db, 'groups')));
+    await assertFails(setDoc(doc(db, 'groups/fake'), { coachId: uid }));
+  }
+});
+await t('דוחות מורשים מקבלים נוכחות ושחקנים; ספר טלפונים ותשלומים שומרים על היקף השחקנים הקיים', async () => {
+  await assertSucceeds(getDocs(collection(as('reportCoach'), 'players')));
+  await assertSucceeds(getDocs(collection(as('reportCoach'), 'attendance')));
+  await assertSucceeds(getDocs(collection(as('reportCoach'), 'groups')));
+  await assertFails(getDocs(collection(as('reportCoach'), 'users')));
+  await assertSucceeds(getDoc(doc(as('phoneCoach'), 'players/pScope')));
+  await assertSucceeds(getDocs(query(collection(as('phoneCoach'), 'players'), where('groupId','==','gScope'))));
+  await assertSucceeds(getDoc(doc(as('phoneCoach'), 'groups/gScope')));
+  await assertFails(getDocs(collection(as('phoneCoach'), 'players')));
+  await assertFails(getDocs(collection(as('phoneCoach'), 'groups')));
+  await assertFails(getDoc(doc(as('phoneCoach'), 'players/p1')));
+  await assertFails(getDocs(collection(as('phoneCoach'), 'attendance')));
+  await assertSucceeds(getDocs(collection(as('payCoach'), 'groups')));
+  await assertSucceeds(getDoc(doc(as('payCoach'), 'players/pScope')));
+  await assertSucceeds(getDocs(query(collection(as('payCoach'), 'players'), where('groupId','==','gScope'))));
+  await assertFails(getDocs(collection(as('payCoach'), 'players')));
+  await assertFails(getDoc(doc(as('payCoach'), 'players/p1')));
+  await assertFails(getDocs(collection(as('payCoach'), 'attendance')));
+  await assertFails(getDocs(collection(as('payer'), 'attendance')));
+  await assertFails(getDocs(collection(as('payer'), 'players')));
+  await assertSucceeds(getDocs(collection(as('payer'), 'groups')));
+  await assertSucceeds(getDocs(collection(as('globalPayer'), 'players')));
+});
 
 console.log('\n— צופה —');
-await t('כן קורא שחקנים ונוכחות', async () => { await assertSucceeds(getDocs(collection(as('viewer1'), 'players'))); await assertSucceeds(getDocs(collection(as('viewer1'), 'attendance'))); });
+await t('בעל הרשאת דוחות מפורשת קורא שחקנים ונוכחות', async () => { await assertSucceeds(getDocs(collection(as('viewer1'), 'players'))); await assertSucceeds(getDocs(collection(as('viewer1'), 'attendance'))); });
 await t('לא כותב נוכחות', () => assertFails(setDoc(doc(as('viewer1'), 'attendance/2026-09-20_gA_p1'), { playerId: 'p1', groupId: 'gA', date: '2026-09-20', status: 'Present' })));
 await t('לא מוחק תחרות (אין לו הרשאת תחרויות)', () => assertFails(deleteDoc(doc(as('viewer1'), 'tournaments/t1'))));
-await t('צופה (צוות) קורא תחרויות', () => assertSucceeds(getDocs(collection(as('viewer1'), 'tournaments'))));
+await t('צופה בלי הרשאת תחרויות לא קורא תחרויות', () => assertFails(getDocs(collection(as('viewer1'), 'tournaments'))));
 await t('לא כותב תחרות בלי הרשאת תחרויות', () => assertFails(setDoc(doc(as('viewer1'), 'tournaments/tV'), { name: 'x' })));
 
 console.log('\n— פורטל ההורים הוסר: אין הרשמה ואין בקשות גישה —');
@@ -243,11 +308,15 @@ await t('בעל הרשאת תשלומים קורא את מסך התשלומים'
 console.log('\n— עריכת שחקן: הרשאת תשלומים ומעבר קבוצה (18.10) —');
 await env.withSecurityRulesDisabled(async (c) => {
   await setDoc(doc(c.firestore(), 'groups/gC'), { name: 'קבוצה ג', coachId: 'coachA', coachIds: ['coachA'] });
-  await setDoc(doc(c.firestore(), 'players/p9'), { name: 'ילד ט', groupId: 'gB', parentPhone: '0500000011', notPaying: true });
+  await setDoc(doc(c.firestore(), 'players/p9'), { name: 'ילד ט', groupId: 'gScope', parentPhone: '0500000011', notPaying: true });
 });
-await t('תשלומים: מסמן ששילם ומתקן שם (מסך "מי לא משלם")', async () => {
-  await assertSucceeds(updateDoc(doc(as('payer'), 'players/p9'), { notPaying: false, notPayingSource: 'manual' }));
-  await assertSucceeds(updateDoc(doc(as('payer'), 'players/p9'), { name: 'ילד ט׳', notPaying: false, notPayingSource: 'manual', paymentSettledAt: '2026-10-18T10:00:00Z' }));
+await t('תשלומים: מסמן ששילם ומתקן שם בקבוצה המשויכת, או עם הרשאה גלובלית לדוחות', async () => {
+  await assertSucceeds(updateDoc(doc(as('payCoach'), 'players/p9'), { notPaying: false, notPayingSource: 'manual' }));
+  await assertSucceeds(updateDoc(doc(as('payCoach'), 'players/p9'), { name: 'ילד ט׳', notPaying: false, notPayingSource: 'manual', paymentSettledAt: '2026-10-18T10:00:00Z' }));
+  await assertFails(updateDoc(doc(as('payCoach'), 'players/p1'), { notPaying: false, notPayingSource: 'manual' }));
+  await assertFails(updateDoc(doc(as('payer'), 'players/p9'), { notPaying: false, notPayingSource: 'manual' }));
+  await assertSucceeds(updateDoc(doc(as('globalPayer'), 'players/p2'), { notPaying: false, notPayingSource: 'manual' }));
+  await assertFails(updateDoc(doc(as('globalPayer'), 'players/p2'), { parentPhone: '0500000012' }));
 });
 await t('תשלומים: לא מעביר שחקן לקבוצה אחרת', () => assertFails(updateDoc(doc(as('payer'), 'players/p9'), { groupId: 'gA' })));
 await t('תשלומים: לא משנה טלפון הורה', () => assertFails(updateDoc(doc(as('payer'), 'players/p9'), { parentPhone: '0500000012' })));
@@ -259,6 +328,9 @@ await t('אי אפשר לכתוב ליומן הפעולות', () => assertFails(
 console.log('\n— מנהל —');
 await t('קורא הכל ומוחק', async () => {
   await assertSucceeds(getDocs(collection(as('admin1'), 'users')));
+  await assertSucceeds(getDocs(collection(as('admin1'), 'players')));
+  await assertSucceeds(getDocs(collection(as('admin1'), 'attendance')));
+  await assertSucceeds(getDocs(collection(as('admin1'), 'groups')));
   await assertSucceeds(getDocs(collection(as('admin1'), 'invites')));
   await assertSucceeds(getDocs(collection(as('admin1'), 'accessRequests')));
   await assertSucceeds(deleteDoc(doc(as('admin1'), 'tournaments/t9')));
@@ -296,6 +368,7 @@ await t('בלי מסמך בעלים — אף אחד לא קורא בקשות', (
 await env.withSecurityRulesDisabled((c) => setDoc(doc(c.firestore(), 'system/boardOwner'), { hash: createHash('sha256').update(JOIN_EMAIL).digest('hex') }));
 await t('הבעלים (לפי האימייל) קורא בקשות', () => assertSucceeds(getDocs(collection(joinOwner(), 'joinRequests'))));
 await t('מנהל אחר לא קורא בקשות', () => assertFails(getDocs(collection(otherAdmin(), 'joinRequests'))));
+await t('בעלים עם אימייל לא מאומת לא קורא בקשות', () => assertFails(getDocs(collection(env.authenticatedContext('admin1', { email: JOIN_EMAIL, email_verified: false }).firestore(), 'joinRequests'))));
 await t('מנהל אחר לא יכול "לתפוס" בעלות', () => assertFails(setDoc(doc(otherAdmin(), 'joinConfig/owner'), { uid: 'admin1' })));
 await t('מאמן עם האימייל של הבעלים לא נכנס (צריך גם מנהל)', () =>
   assertFails(getDocs(collection(env.authenticatedContext('coachA', { email: JOIN_EMAIL, email_verified: true }).firestore(), 'joinRequests'))));
