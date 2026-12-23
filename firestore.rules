@@ -162,11 +162,8 @@ service cloud.firestore {
     match /groups/{groupId} {
       allow read: if canReadAllGroups() || assignedGroup(resource.data);
       allow create, delete: if hasPerm('manageGroups');
-      // מאמן רשאי לערוך את הקבוצה שלו, אבל לא להעביר אותה למאמן אחר
-      allow update: if hasPerm('manageGroups')
-        || (isCoachOfGroup(groupId)
-            && request.resource.data.get('coachId', '') == resource.data.get('coachId', '')
-            && request.resource.data.get('coachIds', []) == resource.data.get('coachIds', []));
+      // מאמן רגיל מסמן נוכחות בלבד. עריכת הקבוצה מחייבת הרשאה מפורשת.
+      allow update: if hasPerm('manageGroups');
     }
 
     // ---------- שחקנים ----------
@@ -181,15 +178,13 @@ service cloud.firestore {
     }
     match /players/{playerId} {
       allow read: if canReadAllPlayers() || isCoachOfGroup(resource.data.groupId);
-      allow create: if hasPerm('manageGroups')
-        || (isCoachOfGroup(request.resource.data.get('groupId', '')) && coachPlayerTextOk());
-      // מאמן עורך רק שחקן שכבר בקבוצה שלו, ואינו מעביר אותו לקבוצה אחרת
+      // שיוך לקבוצה לבדו אינו הרשאת יצירה או שינוי כרטיס שחקן.
+      // שומרים זמנית הרשאות ניהול/תשלומים שהוקצו במפורש, וקריאה מדורגת
+      // ללקוחות הישנים, עד לסיום ההפרדה והמעבר הבטוח.
+      allow create: if hasPerm('manageGroups');
       allow update: if hasPerm('manageGroups')
         || (hasPerm('payments') && paymentFieldsOnly()
-            && (canReadAllPlayers() || isCoachOfGroup(resource.data.get('groupId', ''))))
-        || (isCoachOfGroup(resource.data.get('groupId', ''))
-            && request.resource.data.get('groupId', '') == resource.data.get('groupId', '')
-            && coachPlayerTextOk());
+            && (canReadAllPlayers() || isCoachOfGroup(resource.data.get('groupId', ''))));
       allow delete: if isAdmin();
     }
 

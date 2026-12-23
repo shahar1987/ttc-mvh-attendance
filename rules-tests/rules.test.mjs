@@ -118,7 +118,7 @@ await t('לא מוחק שחקן', () => assertFails(deleteDoc(doc(as('coachA'), 
 await t('מאמן לא יוצר שחקן עם קישור בשם (ההודעה האוטומטית מדביקה את השם)', () => assertFails(setDoc(doc(as('coachA'), 'players/evil1'), { name: 'ילד http://evil.example', groupId: 'gA', isActive: true, parentPhone: '0500000012' })));
 await t('מאמן לא יוצר שחקן עם שם ארוך מדי', () => assertFails(setDoc(doc(as('coachA'), 'players/evil2'), { name: 'א'.repeat(61), groupId: 'gA', isActive: true })));
 await t('מאמן לא משנה שם של שחקן שלו לכתובת', () => assertFails(updateDoc(doc(as('coachA'), 'players/p1'), { name: 'www.evil.example' })));
-await t('מאמן כן יוצר שחקן רגיל בקבוצה שלו', () => assertSucceeds(setDoc(doc(as('coachA'), 'players/okNew'), { name: 'ילד חדש', parentName: 'הורה חדש', groupId: 'gA', isActive: true, parentPhone: '0500000011' })));
+await t('מאמן רגיל אינו יוצר כרטיס שחקן', () => assertFails(setDoc(doc(as('coachA'), 'players/okNew'), { name: 'ילד חדש', parentName: 'הורה חדש', groupId: 'gA', isActive: true, parentPhone: '0500000011' })));
 await t('צופה שנשאר ב-coachIds לא כותב נוכחות', () => assertFails(setDoc(doc(as('viewerCoach'), 'attendance/2026-09-19_gV_pv'), { playerId: 'pv', groupId: 'gV', date: '2026-09-19', status: 'Present' })));
 await t('צופה שנשאר ב-coachIds לא יוצר שחקן', () => assertFails(setDoc(doc(as('viewerCoach'), 'players/pvNew'), { name: 'ילד', groupId: 'gV', isActive: true })));
 await t('משתמש בלי פרופיל לא קורא תחרויות', () => assertFails(getDocs(collection(as('ghostNoProfile'), 'tournaments'))));
@@ -321,7 +321,7 @@ await t('תשלומים: מסמן ששילם ומתקן שם בקבוצה המש
 await t('תשלומים: לא מעביר שחקן לקבוצה אחרת', () => assertFails(updateDoc(doc(as('payer'), 'players/p9'), { groupId: 'gA' })));
 await t('תשלומים: לא משנה טלפון הורה', () => assertFails(updateDoc(doc(as('payer'), 'players/p9'), { parentPhone: '0500000012' })));
 await t('מאמן של שתי קבוצות לא מעביר שחקן ביניהן (האפליקציה מסתירה את הבחירה)', () => assertFails(updateDoc(doc(as('coachA'), 'players/p3'), { groupId: 'gC' })));
-await t('מאמן עדיין עורך שחקן בקבוצה שלו', () => assertSucceeds(updateDoc(doc(as('coachA'), 'players/p3'), { parentName: 'הורה ג' })));
+await t('מאמן רגיל אינו עורך כרטיס שחקן', () => assertFails(updateDoc(doc(as('coachA'), 'players/p3'), { parentName: 'הורה ג' })));
 await t('מנהל קורא את נתוני התשלומים', () => assertSucceeds(getDocs(collection(as('admin1'), 'paymentMappings'))));
 await t('אי אפשר לכתוב ליומן הפעולות', () => assertFails(setDoc(doc(as('coachA'), 'auditLog/x1'), { who: 'coachA', what: 'מזויף' })));
 
@@ -444,7 +444,7 @@ await t('זר מחובר לא קורא שחקנים ונוכחות', async () =>
 await t('בלי התחברות לא קוראים שחקנים, נוכחות ומשתמשים', async () => { await assertFails(getDoc(doc(anon(), 'players/p1'))); await assertFails(getDocs(collection(anon(), 'attendance'))); await assertFails(getDocs(collection(anon(), 'users'))); });
 
 console.log('\n— קבוצות —');
-await t('מאמן כן עורך את שם הקבוצה שלו', () => assertSucceeds(updateDoc(doc(as('coachA'), 'groups/gA'), { name: 'קבוצה א חדשה' })));
+await t('מאמן רגיל אינו עורך את שם הקבוצה', () => assertFails(updateDoc(doc(as('coachA'), 'groups/gA'), { name: 'קבוצה א חדשה' })));
 await t('מאמן לא מוסיף מאמן לקבוצה שלו', () => assertFails(updateDoc(doc(as('coachA'), 'groups/gA'), { coachIds: ['coachA', 'coachB'] })));
 await t('מאמן לא מעביר את הקבוצה שלו למאמן אחר', () => assertFails(updateDoc(doc(as('coachA'), 'groups/gA'), { coachId: 'coachB' })));
 await t('מאמן לא משתלט על קבוצה של אחר', () => assertFails(updateDoc(doc(as('coachA'), 'groups/gB'), { coachIds: ['coachB', 'coachA'] })));
