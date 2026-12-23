@@ -1,3 +1,18 @@
+import { NEW_ATTENDANCE_URL, isLegacyAttendanceHost, transitionState } from "./old-host-cutover.mjs";
+function LegacyAttendanceClosed() {
+  return e.createElement("main", { dir: "rtl", className: "hm-login min-h-screen flex flex-col justify-center px-6 py-10 text-center" },
+    e.createElement("img", { src: "./logo.png", alt: "", className: "w-24 h-24 rounded-2xl bg-white mx-auto mb-4 object-contain p-1.5" }),
+    e.createElement("h1", { className: "text-white text-xl font-bold mb-4" }, "עברנו לכתובת חדשה"),
+    e.createElement("p", { className: "text-white text-sm leading-relaxed mb-4" }, "הכניסה החדשה לאתר הישן נסגרה. היכנסו לאפליקציית הנוכחות המוגנת בכתובת החדשה."),
+    e.createElement("p", { className: "text-blue-200 text-sm leading-relaxed mb-5" }, "אם קיימים סימוני נוכחות שטרם סונכרנו במכשיר אחר, אל תמחקו את האפליקציה הישנה לפני אישור הסנכרון."),
+    e.createElement("a", { href: NEW_ATTENDANCE_URL, className: "block bg-white rounded-xl py-4 px-4 font-bold text-blue-950" }, "כניסה לאפליקציה החדשה"));
+}
+function LegacyAttendanceActiveNotice() {
+  return e.createElement("aside", { role: "status", className: "bg-amber-50 border-b border-amber-300 px-4 py-2 text-sm text-slate-800 no-print" },
+    e.createElement("p", { className: "font-bold" }, "עברנו לכתובת מוגנת חדשה"),
+    e.createElement("p", { className: "text-xs leading-relaxed" }, "אפשר לסיים כאן סימוני נוכחות ולסנכרן. אל תתנתקו או תמחקו את היישום הישן עד שהשמירה אושרה בענן."),
+    e.createElement("a", { href: NEW_ATTENDANCE_URL, target: "_blank", rel: "noopener noreferrer", className: "text-blue-800 underline font-bold" }, "פתחו את האפליקציה החדשה"));
+}
 // One entry per session and player. Only the supplied, role-scoped data is used.
 function hermonSessions(groups, players, records, cancellations, date) {
   const day = new Date(date + "T12:00:00Z").getUTCDay();
@@ -5037,7 +5052,7 @@ function Q() {
     booting)
   )
     return e.createElement("div", { className: "min-h-screen bg-blue-950" });
-  if (!t) return e.createElement(tt, null);
+  if (!t) return e.createElement(transitionState(location, t, false) === "login-closed" ? LegacyAttendanceClosed : tt, null);
   if (!s) {
     let N =
       a &&
@@ -5139,6 +5154,7 @@ function Q() {
         e.createElement("button", { type: "button", className: "hm-menu", onClick: () => h(!0), "aria-label": "תפריט" },
           e.createElement(Pe, { size: 22 })),
         e.createElement("span", { className: "hm-avatar", title: s.name }, initials)),
+      isLegacyAttendanceHost(location) && e.createElement(LegacyAttendanceActiveNotice, null),
       !g && e.createElement(ct, null),
       e.createElement("div", { className: "desk-screen" }, e.createElement(SectionTabs, { view: m, setView: goToScreen, isAdmin: r, isViewer: vw, profile: s })),
       dataError &&
