@@ -4722,6 +4722,59 @@ function useCoachFieldsHealer(on, groups, users) {
 const SHEET_FIELD_HE = { name: "שם", parentName: "הורה", parentPhone: "טלפון", joinDate: "תאריך הצטרפות" };
 const OWNER_NUM = { info: "text-blue-700", todo: "text-amber-800", sheet: "text-emerald-700" };
 const OWNER_TONE = { info: "bg-blue-50 text-blue-700", todo: "bg-amber-50 text-amber-800", sheet: "bg-emerald-50 text-emerald-700" };
+// Only compare explicit statuses from Tal's sheet, never infer payments from missing names.
+const SHEET_PAYMENT_STATUS = {
+  paid: "✓ רשום ושילם", unpaid: "◐ רשום, לא שילם",
+  notReg: "✗ לא רשום", check: "⏳ לבדיקה", off: "— לא במעקב"
+};
+function ownerPaymentReconcile(report, players, groups) {
+  if (!report || report.version !== 1 || !Array.isArray(report.rows) ||
+      !Array.isArray(report.tabs) || !Number.isFinite(Date.parse(report.checkedAt))) return null;
+  const normal = x => String(x || "").trim().replace(/\s+/g, " ").replace("קובצת", "קבוצת");
+  const active = players.filter(p => p && p.isActive !== false && !p.deleted);
+  const activeIds = new Set(active.map(p => p.id));
+  const names = new Map(groups.map(g => [g.id, normal(g.name)]));
+  const tabs = new Set(report.tabs.map(normal));
+  const byId = new Map();
+  for (const r of report.rows) {
+    if (!r || !r.id) continue;
+    const list = byId.get(r.id) || [];
+    list.push(r);
+    byId.set(r.id, list);
+  }
+  const cats = { paid: [], unpaid: [], notReg: [], check: [], off: [], missing: [] };
+  for (const p of active) {
+    const tab = names.get(p.groupId);
+    const matches = byId.get(p.id) || [];
+    let category, note;
+    if (!tab || !tabs.has(tab)) {
+      category = "check"; note = "אין לשונית קבוצה תואמת בגיליון";
+    } else if (!matches.length) {
+      category = "missing"; note = "אין שורה עם מזהה השחקן בגיליון; אין להסיק שלא שילם";
+    } else if (matches.length > 1) {
+      category = "check"; note = "מזהה מופיע יותר מפעם אחת בגיליון";
+    } else if (normal(matches[0].tab) !== tab) {
+      category = "check"; note = "הקבוצה בגיליון שונה מהקבוצה באפליקציה";
+    } else {
+      const status = matches[0].status;
+      category = Object.keys(SHEET_PAYMENT_STATUS).find(k => SHEET_PAYMENT_STATUS[k] === status) || "check";
+      note = status || "סטטוס חסר";
+      if ((category === "paid" && p.notPaying === true) ||
+          (["unpaid", "notReg"].includes(category) && p.notPaying === false)) {
+        category = "check"; note = status + " · סימון התשלום באפליקציה שונה";
+      }
+    }
+    cats[category].push({ key: p.id, p, sub: tab || "", note });
+  }
+  return {
+    cats,
+    checkedAt: report.checkedAt,
+    activeCount: active.length,
+    sourcePaid: report.rows.filter(r => r && r.status === SHEET_PAYMENT_STATUS.paid).length,
+    sheetOnly: [...byId.keys()].filter(id => !activeIds.has(id)).length,
+    unlinked: Number.isSafeInteger(report.unlinked) && report.unlinked >= 0 ? report.unlinked : 0
+  };
+}
 function OwnerBoard({ players, groups, onEditPlayer, onOpenPayments, onOpenReports, onPickPlayer, owner }) {
   let [doc, setDoc] = b(null),
     [openKey, setOpenKey] = b(null);
@@ -4739,6 +4792,7 @@ function OwnerBoard({ players, groups, onEditPlayer, onOpenPayments, onOpenRepor
       : "עודכן: " + (x.fields || []).map((f) => SHEET_FIELD_HE[f] || f).join(", "),
     pick = (ids) => (ids || []).map((id) => byId.get(id)).filter(live),
     row = (p) => ({ key: p.id, p, sub: groupName.get(p.groupId) || "" }),
+    audit = ownerPaymentReconcile(doc && doc.paymentReport, players, groups),
     cats = [
       { key: "sheet", label: "שינויים מהטופס", tone: "sheet",
         rows: ((doc && doc.items) || []).filter((x) => x.at >= weekAgo.toISOString() && live(byId.get(x.id))).reverse()
@@ -4746,14 +4800,23 @@ function OwnerBoard({ players, groups, onEditPlayer, onOpenPayments, onOpenRepor
       { key: "joined", label: "הצטרפו השבוע", tone: "info",
         rows: players.filter((p) => live(p) && String(p.joinDate || "") >= fromDay).sort((x, y) => String(y.joinDate).localeCompare(String(x.joinDate))).map(row) },
       { key: "trial", label: "באימון ניסיון", tone: "info", rows: players.filter((p) => live(p) && p.trial).map(row) },
-      { key: "notReg", label: "לא רשומים", tone: "todo", pay: !0, rows: pick(doc && doc.notRegistered).map(row) },
-      { key: "unpaid", label: "לא שילמו", tone: "todo", pay: !0, rows: pick(doc && doc.unpaid).map(row) },
-      { key: "check", label: "לבדיקה", tone: "todo", pay: !0, rows: pick(doc && doc.check).map(row) },
-    ].filter((c) => owner && c.rows.length),
+      ...(audit ? [
+        { key: "paid", label: "שילמו לפי גיליון טל", tone: "sheet", pay: !0, rows: audit.cats.paid },
+        { key: "unpaid", label: "רשומים, לא שילמו לפי הגיליון", tone: "todo", pay: !0, rows: audit.cats.unpaid },
+        { key: "notReg", label: "לא רשומים לפי הגיליון", tone: "todo", pay: !0, rows: audit.cats.notReg },
+        { key: "missing", label: "חסרים בגיליון", tone: "todo", pay: !0, rows: audit.cats.missing },
+        { key: "check", label: "פערים / לבדיקה", tone: "todo", pay: !0, rows: audit.cats.check },
+        { key: "off", label: "לא במעקב תשלום", tone: "info", pay: !0, rows: audit.cats.off },
+      ] : [
+        { key: "notReg", label: "לא רשומים (סנכרון קודם)", tone: "todo", pay: !0, rows: pick(doc && doc.notRegistered).map(row) },
+        { key: "unpaid", label: "לא שילמו (סנכרון קודם)", tone: "todo", pay: !0, rows: pick(doc && doc.unpaid).map(row) },
+        { key: "check", label: "לבדיקה (סנכרון קודם)", tone: "todo", pay: !0, rows: pick(doc && doc.check).map(row) }
+      ]),
+    ].filter((c) => owner && (c.rows.length || (audit && c.pay))),
     open = cats.find((c) => c.key === openKey),
-    total = cats.reduce((n, c) => n + c.rows.length, 0),
+    total = cats.filter(c => c.key !== "paid" && c.key !== "off").reduce((n, c) => n + c.rows.length, 0),
     close = () => setOpenKey(null);
-  if (!cats.length && !onOpenReports) return null;
+  if (!owner && !cats.length && !onOpenReports) return null;
   // 14.11: במקום שורת אריחים ולשוניות: שני כפתורים. "בשבילך" פותח חלון עם הקטגוריות, ומשם רשימת השחקנים.
   let big = "flex-1 min-h-[56px] px-4 rounded-2xl bg-white ios-card flex items-center justify-between gap-2 active:scale-95 transition-transform",
     head = (title, num, tone, back) =>
@@ -4775,6 +4838,17 @@ function OwnerBoard({ players, groups, onEditPlayer, onOpenPayments, onOpenRepor
           e.createElement(
             "div",
             { key: "m", className: "overflow-y-auto px-5 py-1" },
+            e.createElement("div", { className: "py-3 text-sm text-slate-600 space-y-1" },
+              audit
+                ? e.createElement(e.Fragment, null,
+                    e.createElement("p", null, "מקור: הגיליון המשותף עם טל · נבדק " + when(audit.checkedAt)),
+                    e.createElement("p", null, audit.activeCount + " שיוכים פעילים באפליקציה (לא מספר אנשים ייחודיים). בגיליון " + audit.sourcePaid + " רשומות מסומנות כשולמו; בהצלבה פערים מופיעים בנפרד."),
+                    Date.now() - Date.parse(audit.checkedAt) > 3 * 3600000 ? e.createElement("p", { className: "text-amber-800 font-semibold" }, "הגיליון טרם נסרק לאחרונה; אין להסיק מסקנות לגבי תשלום חדש.") : null,
+                    audit.sheetOnly || audit.unlinked ? e.createElement("p", { className: "text-amber-800" }, audit.sheetOnly + " מזהים בגיליון ללא שחקן פעיל באפליקציה · " + audit.unlinked + " שורות ללא מזהה.", " ", e.createElement("a", { href: "https://docs.google.com/spreadsheets/d/13xzdQCpxGrJj4oMm3CQwee44bQRIRqw9s60G08ooVj4/edit#gid=115", target: "_blank", rel: "noopener noreferrer", className: "underline" }, "דוח המקור")) : null,
+                    e.createElement("p", null, "הסטטוס משקף את מה שרשום בגיליון, לא אישור עסקה; פערים אינם חוב מוכח.")
+                  )
+                : e.createElement("p", { className: "text-amber-800" }, "ממתין להצלבה מלאה מול גיליון טל; מוצגים נתוני הסנכרון הקודם בלבד."),
+            ),
             cats.map((c) =>
               e.createElement(
                 "button",
@@ -4796,6 +4870,7 @@ function OwnerBoard({ players, groups, onEditPlayer, onOpenPayments, onOpenRepor
           e.createElement(
             "div",
             { key: "l", className: "overflow-y-auto px-5 py-1" },
+            !open.rows.length && e.createElement("p", { className: "py-5 text-center text-slate-500" }, "אין רשומות בקטגוריה זו."),
             open.rows.map((r) =>
               e.createElement(
                 "button",
@@ -4826,12 +4901,12 @@ function OwnerBoard({ players, groups, onEditPlayer, onOpenPayments, onOpenRepor
     e.createElement(
     "div",
     { dir: "rtl", className: "px-4 pt-4 flex gap-2 no-print" },
-    cats.length
+    owner
       ? e.createElement(
           "button",
           { type: "button", onClick: () => setOpenKey("menu"), className: big },
           e.createElement("span", { className: "text-base font-bold text-slate-900" }, "בשבילך"),
-          e.createElement("span", { className: "min-w-[2rem] h-8 px-2 rounded-full flex items-center justify-center text-sm font-bold tabular-nums bg-amber-50 text-amber-800" }, total),
+          e.createElement("span", { className: "min-w-[2rem] h-8 px-2 rounded-full flex items-center justify-center text-sm font-bold tabular-nums bg-amber-50 text-amber-800" }, audit ? total : "…"),
         )
       : null,
     onOpenReports

@@ -35,6 +35,23 @@ const MAX_NEW_ROWS = 30;
 const MAX_ARCHIVED = 10;
 const MAX_APP_WRITES = 20; // יותר מזה בריצה אחת זה כנראה עמודה שנמחקה או הודבקה בטעות, לא עדכון אמיתי
 
+// Read-only audit of the actual source sheet before this sync writes either side.
+export function paymentSheetSnapshot(rows, tabs, drafts, checkedAt) {
+  const allowed = new Set([PAID, UNPAID, NOT_REGISTERED, CHECK, OFF]);
+  return {
+    version: 1,
+    checkedAt: checkedAt.toISOString(),
+    tabs: Object.keys(tabs),
+    rows: rows.map(r => ({
+      id: String(r.id || "").trim(),
+      tab: r.tab,
+      status: allowed.has(r.status) ? r.status : "לא ידוע",
+      mirrored: !!r.mirrored
+    })).filter(r => r.id && r.tab),
+    unlinked: drafts.length
+  };
+}
+
 // rows: [{ id, status, mirrored }]; players: Map(id → player); last: { id: { s, a } }
 export function plan(rows, players, last) {
   const app = [], sheet = [], next = {}, trial = [], changes = [];
@@ -209,7 +226,7 @@ async function readRows(tok) {
       const fields = {}, cells = {};
       for (const [key, h] of [["name", "שם"], ["parent", "הורה"], ["phone", grid[0][tel]], ["join", "הצטרף"]])
         if (h && at(h) >= 0) { fields[key] = row[at(h)] || ""; cells[key] = `'${tab}'!${col(at(h))}${n}`; }
-      rows.push({ fields, cells, id: row[id], status: row[st] || "", note: note < 0 ? "" : row[note] || "", mirrored: String(f || "").startsWith("="), statusCell: `'${tab}'!${col(st)}${n}`, noteCell: note < 0 ? null : `'${tab}'!${col(note)}${n}`,
+      rows.push({ fields, cells, tab, id: row[id], status: row[st] || "", note: note < 0 ? "" : row[note] || "", mirrored: String(f || "").startsWith("="), statusCell: `'${tab}'!${col(st)}${n}`, noteCell: note < 0 ? null : `'${tab}'!${col(note)}${n}`,
         clear: note < 0 ? null : { range: `'${tab}'!A${n}:${col(grid[0].length - 1)}${n}`, name: row[at("שם")] || "" } });
     });
   });
@@ -223,6 +240,7 @@ async function main() {
   const db = firestore();
   const ref = db.collection("system").doc("statusSheetSync");
   const [{ rows, tabs, drafts }, players, groups, snap] = await Promise.all([readRows(tok), loadAll(db, "players"), loadAll(db, "groups"), ref.get()]);
+  const paymentReport = paymentSheetSnapshot(rows, tabs, drafts, new Date());
   const { app, sheet, next, trial, changes } = plan(rows, new Map(players.map((p) => [p.id, p])), snap.exists ? snap.data().players || {} : {});
   const fieldPlan = planFields(rows, new Map(players.map((p) => [p.id, p])), snap.exists ? snap.data().fields || {} : {});
   if (app.length + fieldPlan.app.length + trial.length > MAX_APP_WRITES) throw new Error(`refusing ${app.length + fieldPlan.app.length + trial.length} app writes in one run`);
@@ -302,7 +320,7 @@ async function main() {
   const logSnap = await logRef.get();
   await logRef.set({
     items: changeLog(logSnap.exists ? logSnap.data().items : [], { changes, trial, fields: fieldPlan.app, created: createdIds }, new Date()),
-    notRegistered: withStatus(NOT_REGISTERED), unpaid: withStatus(UNPAID), check: withStatus(CHECK), updatedAt: new Date().toISOString(),
+    notRegistered: withStatus(NOT_REGISTERED), unpaid: withStatus(UNPAID), check: withStatus(CHECK), paymentReport, updatedAt: new Date().toISOString(),
   });
   console.log(`status sheet: ${rows.length} rows, ${app.length} to app, ${trial.length} out of trial, ${notes.length} trial notes, ${sheet.length} to sheet, ${fieldPlan.app.length} field updates to app, ${fieldPlan.sheet.length} field updates to sheet, ${add.length} new rows, ${gone.length} archived rows cleared, ${noTab} without a tab, ${created} created from sheet, ${waiting} waiting for a phone`);
 }
