@@ -7,6 +7,7 @@ cd "$ROOT/e2e"
 rm -rf site && mkdir -p site
 cat "$ROOT/part-a.js" "$ROOT/part-b.js" > bundle.js
 cp "$ROOT/old-host-cutover.mjs" ./old-host-cutover.mjs
+cp "$ROOT/totp-login.mjs" ./totp-login.mjs
 npx esbuild ./bundle.js --bundle --minify --format=esm --outfile=site/app.js --log-level=warning
 printf '@tailwind base;\n@tailwind components;\n@tailwind utilities;\n' > tw-input.css
 sed "s|content: *\[|content: [\"$ROOT/part-a.js\",\"$ROOT/part-b.js\",\"$ROOT/index.html\",|" "$ROOT/tailwind.config.js" > tailwind.config.cjs

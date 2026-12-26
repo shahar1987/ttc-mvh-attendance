@@ -158,6 +158,10 @@ jobs:
           sleep 4
           node smoke.mjs
 
+      - name: Protected sign-in browser regression (synthetic; no external access)
+        if: ${{ github.ref == 'refs/heads/main' && vars.ATTENDANCE_HOSTING_ENABLED == 'true' }}
+        run: node scripts/protected-hosting-browser.test.mjs .
+
       - uses: actions/upload-pages-artifact@v4
         with:
           path: site
@@ -197,3 +201,71 @@ jobs:
             --title "❌ פרסום האפליקציה נכשל" \
             --body "הבנייה עברה אבל הפרסום ל-GitHub Pages נכשל — האתר נשאר על הגרסה הקודמת. ריצה: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}" \
             --assignee ${{ github.repository_owner }} || true
+
+  protected-hosting:
+    # Explicitly disabled until the protected release has passed source-parity rehearsal.
+    # This job reuses the exact already-tested Pages artifact. No second app build.
+    if: ${{ github.ref == 'refs/heads/main' && github.repository == 'shahar1987/ttc-mvh-attendance' && vars.ATTENDANCE_HOSTING_ENABLED == 'true' }}
+    needs: [build, deploy]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - name: Verify protected-source and Hosting safety
+        run: node --test scripts/protected-login-parity.test.mjs scripts/protected-hosting.test.mjs scripts/protected-payment-contract.test.mjs
+      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5
+        with:
+          name: github-pages
+          path: protected-artifact
+      - name: Prepare the exact validated artifact (Hosting only)
+        run: |
+          mkdir -p protected-release/site
+          python3 - <<'PY'
+          import pathlib, tarfile
+          names = set("app.js icon-192.png icon-512-maskable.png icon-512.png index.html logo.png manifest.json sw.js tailwind.css".split())
+          out = pathlib.Path("protected-release/site")
+          with tarfile.open("protected-artifact/artifact.tar", "r:") as tar:
+              files = []
+              for member in tar.getmembers():
+                  name = member.name.removeprefix("./")
+                  if member.isdir() and member.name in (".", "./"):
+                      continue
+                  if not member.isfile() or name not in names or name in files:
+                      raise SystemExit("Unexpected Pages artifact member")
+                  files.append(name)
+                  with tar.extractfile(member) as src:
+                      (out / name).write_bytes(src.read())
+              if set(files) != names:
+                  raise SystemExit("Incomplete Pages artifact")
+          PY
+          node scripts/prepare-protected-hosting.mjs protected-release
+      - name: Install locked Firebase CLI
+        run: npm ci --prefix e2e --ignore-scripts --no-audit --no-fund
+      - name: Check keyless provider configuration
+        env:
+          WIF_PROVIDER: ${{ vars.ATTENDANCE_HOSTING_WIF_PROVIDER }}
+        run: |
+          case "$WIF_PROVIDER" in projects/*/locations/global/workloadIdentityPools/*/providers/*) ;; *) exit 1 ;; esac
+      - uses: google-github-actions/auth@9f7340860df7cdfaba9f643d21e26ff0024a5e77 # v3
+        with:
+          workload_identity_provider: ${{ vars.ATTENDANCE_HOSTING_WIF_PROVIDER }}
+          service_account: attendance-hosting-deploy@ttc-mvh-attend-host-261222.iam.gserviceaccount.com
+          project_id: ttc-mvh-attend-host-261222
+          create_credentials_file: true
+          export_environment_variables: true
+      - name: Deploy only the dedicated protected Hosting site
+        working-directory: protected-release
+        run: |
+          "$GITHUB_WORKSPACE/e2e/node_modules/.bin/firebase" deploy \
+            --project ttc-mvh-attend-host-261222 \
+            --config firebase-hosting.generated.json --only hosting --non-interactive
+      - name: Verify the published files and security headers
+        run: node scripts/prepare-protected-hosting.mjs protected-release --verify-live

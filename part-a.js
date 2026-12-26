@@ -1,3 +1,4 @@
+import { getTotpChallenge as attendanceGetTotpChallenge } from "./totp-login.mjs";
 import xt from "react";
 import { createRoot as bt } from "react-dom/client";
 import { createPortal } from "react-dom";
@@ -62,6 +63,10 @@ import {
   onAuthStateChanged as Le,
   signInWithEmailAndPassword as Ue,
   sendPasswordResetEmail as PRE,
+  getMultiFactorResolver as attendanceMfaResolver,
+  TotpMultiFactorGenerator as attendanceTotpGenerator,
+  GoogleAuthProvider as AttendanceGoogleProvider,
+  signInWithPopup as attendanceGooglePopup,
   signOut as R,
   createUserWithEmailAndPassword as Me,
   getAuth as Xe,
@@ -95,20 +100,14 @@ var B = {
 // אפליקציה בשם משלה: הלוח והתחרויות יושבים באותו דומיין (shahar1987.github.io) ובאותו פרויקט,
 // ועם השם הרגיל הם חלקו איתה את ההתחברות — יציאה או כניסה שם הוציאה את המשתמש גם מכאן.
 var AN = "attendance";
+// Preserve sibling apps' sessions; only our named session is managed here.
 try {
-  let k = `firebase:authUser:${B.apiKey}:`,
-    pw = (v) => { try { return JSON.parse(v).providerData.some((p) => p.providerId === "password"); } catch { return !1; } },
-    cur = localStorage.getItem(k + AN);
-  // כאן נכנסים רק עם סיסמה. חשבון Google (מהלוח) נתקע במסך "אין הרשאה", ויציאה ממנו
-  // החזירה אותו שוב דרך המעבר — לכן הוא לא נשמר ולא מועתק
-  cur && !pw(cur) && localStorage.removeItem(k + AN);
-  // מעבר חד-פעמי מהשם הישן: מי שכבר מחובר עם סיסמה נשאר מחובר
-  if (!localStorage.getItem("authMigrated")) {
-    let old = localStorage.getItem(k + "[DEFAULT]");
-    old && pw(old) && !localStorage.getItem(k + AN) && localStorage.setItem(k + AN, old);
-    // המפתח הישן נשאר עם אסימון רענון תקף שהיציאה לא נוגעת בו (היא מנקה רק את AN)
-    localStorage.removeItem(k + "[DEFAULT]");
-    localStorage.setItem("authMigrated", "1");
+  const k = `firebase:authUser:${B.apiKey}:${AN}`;
+  const cur = localStorage.getItem(k);
+  if (cur) {
+    let supported = false;
+    try { supported = JSON.parse(cur).providerData.some(p => p.providerId === "password" || p.providerId === "google.com"); } catch {}
+    if (!supported) localStorage.removeItem(k);
   }
 } catch {}
 // בדיקת הסימון האוטומטית (e2e.yml) מריצה את האפליקציה מול אמולטור מקומי, עם נתוני תרגול.
@@ -129,20 +128,7 @@ ue(D, ce).catch((t) => {
 });
 // הדפדפן לא ימחק את ההתחברות והמטמון כשחסר מקום
 typeof navigator < "u" && navigator.storage?.persist?.().catch(() => {});
-// חד-פעמי: נוכחות שנשמרה בלי רשת במטמון של השם הישן נשלחת לשרת לפני שהמטמון ננטש
-try {
-  // דגל חדש: מכשירים שסימנו את oldCacheFlushed נטשו את המטמון הישן בלי למחוק אותו,
-  // ושמות הילדים והטלפונים נשארו בו. הם עוברים כאן פעם אחת נוספת ומוחקים אותו.
-  if (typeof window < "u" && !EMU && !localStorage.getItem("oldCacheCleared")) {
-    let o = de(B);
-    me(o);
-    let op = xe(o, { localCache: be({ tabManager: pe() }) });
-    fsWaitPending(op)
-      .then(() => fsTerminate(op))
-      .then(() => fsClearCache(op))
-      .then(() => localStorage.setItem("oldCacheCleared", "1"), () => {});
-  }
-} catch {}
+// Shared default-app cache migration is separate and must coordinate with sibling clients.
 var F =
   G && typeof window < "u"
     ? ve()
@@ -1068,36 +1054,49 @@ function L(t, groupIds, uid, enabled, filter, ownGroupsOnly = false) {
     { data: resultScope === currentScope ? s : [], loading: resultScope !== currentScope || l, error: resultScope === currentScope ? err : null }
   );
 }
+function matchingGoogleStaffProfile(authUser, claims, profile) {
+  const normalize = v => typeof v === "string" ? v.trim().toLowerCase() : "";
+  return !!authUser && !!claims && !!profile && profile.id === authUser.uid
+    && ["admin","coach","viewer"].includes(normalize(profile.role))
+    && authUser.emailVerified === true && claims.email_verified === true
+    && !!normalize(profile.email) && normalize(profile.email) === normalize(authUser.email)
+    && normalize(claims.email) === normalize(profile.email);
+}
 function Ye() {
-  let [t, s] = b(void 0),
-    [a, l] = b(void 0),
-    [i, c] = b(null);
-  return (
-    j(() => {
-      let n,
-        m = Le(D, (o) => {
-          if ((n && (n(), (n = void 0)), c(null), !o)) {
-            (s(null), l(null));
-            return;
-          }
-          (s(o),
-            l(void 0),
-            (n = ae(
-              S(P, "users", o.uid),
-              (x) => {
-                (l(x.exists() ? { id: o.uid, ...x.data() } : null), c(null));
-              },
-              (x) => {
-                (console.error("Profile read failed:", x), c(x), l(null));
-              },
-            )));
-        });
-      return () => {
-        (n && n(), m());
-      };
-    }, []),
-    { authUser: t, profile: a, profileError: i }
-  );
+  let [t, s] = b(void 0), [a, l] = b(void 0), [i, c] = b(null);
+  return (j(() => {
+    let n, generation = 0;
+    let m = Le(D, async (o) => {
+      const run = ++generation;
+      if (n) { n(); n = void 0; }
+      c(null);
+      if (!o) { s(null); l(null); return; }
+      s(o); l(void 0);
+      let claims = null, google = false;
+      if (o.providerData?.some(p => p.providerId === "google.com")) {
+        try {
+          const token = await o.getIdTokenResult();
+          if (run !== generation) return;
+          google = token.signInProvider === "google.com";
+          claims = token.claims;
+        } catch (err) {
+          if (run === generation) { c(err); l(null); }
+          return;
+        }
+      }
+      if (run !== generation) return;
+      n = ae(S(P, "users", o.uid), x => {
+        if (run !== generation) return;
+        const profile = x.exists() ? { ...x.data(), id: o.uid } : null;
+        if (google && !matchingGoogleStaffProfile(o, claims, profile)) { l(null); c(null); return; }
+        l(profile); c(null);
+      }, x => {
+        if (run !== generation) return;
+        c(x); l(null);
+      });
+    });
+    return () => { generation++; if (n) n(); m(); };
+  }, []), { authUser: t, profile: a, profileError: i });
 }
 async function qe(t) {
   try {
@@ -3503,11 +3502,33 @@ function tt() {
     [i, c] = b(""),
     [ok, setOk] = b(""),
     [n, m] = b(!1),
+    [mfa, setMfa] = b(null),
+    [factor, setFactor] = b(""),
+    [otp, setOtp] = b(""),
+    verifying = e.useRef(false),
+    beginMfa = (error) => {
+      try {
+        const challenge=attendanceGetTotpChallenge(D,error,{getMultiFactorResolver:attendanceMfaResolver,TotpMultiFactorGenerator:attendanceTotpGenerator});
+        if(!challenge)return false;
+        setOk("");setMfa(challenge);setFactor(challenge.factors[0].id);setOtp("");l("");c("");
+        return true;
+      } catch { l(""); c("לא נמצא אמצעי אימות מתאים. פנה למנהל לתהליך התאוששות מאובטח.");return true; }
+    },
+    verifyMfa = async () => {
+      if(!mfa||n||verifying.current)return;
+      verifying.current=true;
+      m(true);c("");
+      try{await mfa.verify(factor,otp);setOtp("");setMfa(null);setFactor("");}
+      catch(x){setOtp("");if(["auth/code-expired","auth/session-expired","auth/invalid-multi-factor-session","auth/missing-multi-factor-session","auth/multi-factor-info-not-found"].includes(x?.code)){setMfa(null);setFactor("");l("");c("תוקף תהליך האימות פג. התחבר מחדש כדי לקבל אימות חדש.");return;}c(x?.code==="auth/invalid-verification-code"?"הקוד אינו תקין או שפג תוקפו. נסה קוד חדש.":"לא ניתן להשלים את האימות. נסה שוב.");}
+      finally{verifying.current=false;m(false);}
+    },
+    cancelMfa = ()=>{if(verifying.current)return;setMfa(null);setFactor("");setOtp("");c("");l("");},
     o = async () => {
       (c(""), setOk(""), m(!0));
       try {
         await Ue(D, loginIdToEmail(t), a);
       } catch (x) {
+        if(beginMfa(x))return;
         c(
           // מספר טלפון עובד רק להורים ושחקנים; מאמנים וצופים רשומים עם אימייל
           (!t.includes("@") && /credential|user-not-found|wrong-password/.test(x.code || "")
@@ -3519,6 +3540,19 @@ function tt() {
       } finally {
         m(!1);
       }
+    },
+    googleLogin = async () => {
+      (c(""), setOk(""), m(true));
+      try {
+        const provider = new AttendanceGoogleProvider();
+        provider.setCustomParameters({ prompt: "select_account" });
+        await attendanceGooglePopup(D, provider);
+      } catch (x) {
+        if(beginMfa(x))return;
+        c(x.code === "auth/account-exists-with-different-credential"
+          ? "לחשבון קיים מסלול כניסה אחר. היכנס באופן הקיים ופנה למנהל לקישור מאומת."
+          : "הכניסה דרך Google לא הושלמה. אפשר להיכנס באופן הקיים בינתיים.");
+      } finally { m(false); }
     },
     resetPw = async () => {
       if (!t.trim()) {
@@ -3544,6 +3578,15 @@ function tt() {
         m(!1);
       }
     };
+  if(mfa)return e.createElement("div",{dir:"rtl",className:"hm-login min-h-screen flex flex-col justify-center px-6 py-10"},
+    e.createElement("h1",{className:"text-white text-xl font-bold mb-4"},"אימות דו-שלבי"),
+    e.createElement("p",{className:"text-blue-200 mb-3"},"פתח את אפליקציית המאמת והקלד את הקוד בן שש הספרות."),
+    e.createElement("select",{value:factor,onChange:x=>setFactor(x.target.value),disabled:n,className:"rounded-xl p-3 mb-3","aria-label":"בחירת מאמת"},
+      ...mfa.factors.map(f=>e.createElement("option",{key:f.id,value:f.id},f.label))),
+    e.createElement("input",{value:otp,onChange:x=>setOtp(x.target.value.replace(/[^0-9]/g,"").slice(0,6)),inputMode:"numeric",autoComplete:"one-time-code",maxLength:6,dir:"ltr",placeholder:"000000","aria-label":"קוד מאמת",className:"rounded-xl p-4 text-center tracking-widest",onKeyDown:x=>x.key==="Enter"&&verifyMfa()}),
+    i&&e.createElement("p",{role:"alert",className:"text-red-200 mt-3"},i),
+    e.createElement("button",{type:"button",onClick:verifyMfa,disabled:n||otp.length!==6,className:"bg-emerald-500 disabled:opacity-50 text-white rounded-xl py-4 mt-4"},n?"מאמת…":"אימות והתחברות"),
+    e.createElement("button",{type:"button",onClick:cancelMfa,disabled:n,className:"text-blue-200 underline mt-4"},"חזרה לכניסה"));
   return e.createElement(
     "div",
     {
@@ -3625,6 +3668,9 @@ function tt() {
         },
         "שכחתי סיסמה",
       ),
+      e.createElement("button", { onClick: googleLogin, disabled: n, type: "button",
+        className: "w-full bg-white text-slate-800 rounded-xl py-3.5 font-semibold disabled:opacity-50" },
+        "כניסה עם Google (פיילוט)"),
     ),
   );
 }
