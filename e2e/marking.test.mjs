@@ -118,10 +118,10 @@ await step('כולם מתחילים כ"הגיעו"', async () => {
 });
 await step('נגיעה אחת מסמנת "לא הגיע"', async () => {
   await page.getByRole('button', { name: PLAYERS.pB }).first().click();
-  await page.getByRole('button', { name: 'שמירה · 2 הגיעו, 1 חסרים' }).waitFor({ timeout: 5000 });
+  await page.getByRole('button', { name: 'שמירה · 2 הגיעו, 1 חסר' }).waitFor({ timeout: 5000 });
 });
 await step('שמירה מסתיימת', async () => {
-  await page.getByRole('button', { name: 'שמירה · 2 הגיעו, 1 חסרים' }).click();
+  await page.getByRole('button', { name: 'שמירה · 2 הגיעו, 1 חסר' }).click();
   await page.getByText(/נשמר להיום ✓|נשמר ✓/).first().waitFor({ timeout: 15000 });
   await page.screenshot({ path: `${OUT}/saved.png`, fullPage: true });
 });

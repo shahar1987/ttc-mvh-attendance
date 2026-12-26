@@ -288,7 +288,7 @@ function SectionTabs({ view, setView, isAdmin, isViewer, profile }) {
     ? null
     : e.createElement(
         "div",
-        { className: "flex gap-1 p-1 mx-4 mt-3 lg:mt-5 lg:max-w-md bg-slate-100 rounded-xl no-print", role: "tablist" },
+        { className: (["attendance","after"].includes(view) ? "spin-tabs " : "") + "flex gap-1 p-1 mx-4 mt-3 lg:mt-5 lg:max-w-md bg-slate-100 rounded-xl no-print", role: "tablist" },
         items.map((it) =>
           e.createElement(
             "button",
@@ -299,7 +299,7 @@ function SectionTabs({ view, setView, isAdmin, isViewer, profile }) {
               onClick: () => view !== it.key && setView(it.key),
               className: `flex-1 min-h-[44px] rounded-lg text-sm font-semibold ${view === it.key ? "bg-white text-blue-900 shadow-sm" : "text-slate-600"}`,
             },
-            it.short || it.label,
+            ["attendance","after"].includes(view) && it.icon && e.createElement(it.icon, { size: 18, "aria-hidden": true }), it.short || it.label,
           ),
         ),
       );
@@ -3950,7 +3950,7 @@ function re({
               ((dirtyRef.current = null), touchedRef.current.clear(), i()));
           },
           className:
-            "flex items-center gap-1.5 text-sm text-slate-600 self-start min-h-[44px]",
+            "spin-back flex items-center gap-1.5 text-sm text-slate-600 self-start min-h-[44px]",
         },
         e.createElement(je, { className: "w-4 h-4" }),
         "חזרה לרשימת הקבוצות",
@@ -4086,13 +4086,13 @@ function re({
     );
   return e.createElement(
     "div",
-    { className: "flex flex-col gap-4" },
+    { className: "spin-form flex flex-col gap-4" },
     backBtn,
     // 29.9: כיוון "רק מי שחסר" — כולם נפתחים כהגיעו, והמסך שואל שאלה אחת
     offDayEmpty &&
       e.createElement(
         "div",
-        { className: "px-1 text-right flex flex-col gap-2" },
+        { className: "spin-off px-1 text-right flex flex-col gap-2" },
         e.createElement(
           "h2",
           { className: "text-2xl font-bold text-blue-950 leading-tight" },
@@ -4101,16 +4101,15 @@ function re({
         e.createElement(
           "p",
           { className: "text-sm text-slate-600" },
-          `ימי האימון של הקבוצה: ${q(t)}. אפשר לבחור למטה תאריך אחר.`,
+          `ימי האימון של הקבוצה: ${q(t)}. אפשר לבחור תאריך אחר.`,
         ),
         e.createElement(
           "button",
           {
             onClick: fillAll,
-            className:
-              "self-start bg-white border border-slate-300 text-blue-900 rounded-xl px-4 min-h-[44px] text-sm font-semibold active:scale-[0.98] transition-transform",
+            className: "spin-open self-start bg-white border border-slate-300 text-blue-900 rounded-xl px-4 min-h-[44px] text-sm font-semibold active:scale-[0.98] transition-transform",
           },
-          "היה אימון בכל זאת — לסמן את כולם הגיעו",
+          "אימון חריג · סימון כולם כהגיעו",
         ),
       ),
     u &&
@@ -4178,6 +4177,7 @@ function re({
           I,
           " מתוך ",
           n.length,
+          e.createElement("span", {className:"spin-meter","aria-hidden":true}, e.createElement("i", {style:{width:(100*I/n.length)+"%"}})),
         ),
     ),
     cancelErr &&
@@ -4205,7 +4205,7 @@ function re({
       "div",
       {
         // 28.10: רשימה אחת מקובצת בכרטיס לבן, כמו ב-Apple Health
-        className: "flex flex-col lg:grid lg:grid-cols-2 lg:gap-x-6 bg-white rounded-2xl ios-card overflow-hidden divide-y lg:divide-y-0 divide-slate-100",
+        className: "spin-roster flex flex-col lg:grid lg:grid-cols-2 lg:gap-x-6 bg-white rounded-2xl ios-card overflow-hidden divide-y lg:divide-y-0 divide-slate-100",
       },
       n.map((p) => {
         let w = x[p.id] || null,
@@ -4348,9 +4348,9 @@ function re({
                 "span",
                 {
                   "aria-hidden": "true",
-                  className: `w-[30px] h-[30px] rounded-full grid place-items-center shrink-0 text-sm font-bold ${absent ? "bg-red-50 border-2 border-red-400 text-red-500" : w === "Present" ? "bg-emerald-600 text-white" : "bg-white border-2 border-slate-300"}`,
+                  className: `w-[30px] h-[30px] rounded-full grid place-items-center shrink-0 text-sm font-bold ${absent ? "bg-red-50 border-2 border-red-400 text-red-500" : w === "Present" ? "spin-in bg-emerald-600 text-white" : "bg-white border-2 border-slate-300"}`,
                 },
-                absent ? "✕" : w === "Present" ? "✓" : "",
+                absent ? "✕" : w === "Present" ? "✓" : "–",
               ),
               e.createElement(
                 "span",
@@ -4392,7 +4392,7 @@ function re({
     !RO &&
       e.createElement(
         "div",
-        { className: "grid grid-cols-2 gap-2" },
+        { className: "spin-tools grid grid-cols-2 gap-2" },
         AP
           ? e.createElement(
               "button",
@@ -4447,12 +4447,10 @@ function re({
       players: n.filter((p) => !p.trial),
       attendance: lStat.filter((r) => !n.some((p) => p.trial && p.id === r.playerId)),
     }),
-    !RO &&
+    !RO && !offDayEmpty &&
     e.createElement(
       "div",
-      {
-        className:
-          "hm-save sticky bottom-0 -mx-1 px-1 pb-1 pt-2 bg-gradient-to-t from-slate-50 via-slate-50",
+      { className: "hm-save",
       },
       u
         ? e.createElement(
@@ -4467,7 +4465,7 @@ function re({
               ? "שומר…"
               : I === n.length
                 ? "כולם הגיעו · שמירה"
-                : `שמירה · ${I} הגיעו, ${n.length - I - unmarked} חסרים`,
+                : `שמירה · ${I} הגיעו, ${n.length - I - unmarked} ${n.length - I - unmarked === 1 ? "חסר" : "חסרים"}`,
           )
         : e.createElement(
             "button",
@@ -5130,12 +5128,14 @@ function Q() {
       );
     }, []),
     // מסך הפתיחה (#splash ב-index.html) מתנגן מהציור הראשון; כאן רק מסתירים אותו כשהטעינה נגמרת.
-    // בפתיחה קרה הוא נשאר עד 1.7 שניות מתחילת הטעינה, כדי שההגשה תגיע ללוגו.
+    // בפתיחה קרה הוא נשאר עד 2.5 שניות מתחילת הטעינה, כדי שההגשה תגיע ללוגו.
     j(() => {
       let el = document.getElementById("splash");
       if (!el) return;
       if (booting) return void el.classList.remove("done");
-      let tm = setTimeout(() => el.classList.add("done"), Math.max(0, 1700 - performance.now()));
+      el.dataset.ready = "1";
+      const delay = el.dataset.skip || window.matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : Math.max(0, 2500 - performance.now());
+      let tm = setTimeout(() => el.classList.add("done"), delay);
       return () => clearTimeout(tm);
     }, [booting]),
     booting)
