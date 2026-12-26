@@ -1,0 +1,45 @@
+<!doctype html><html lang="he" dir="rtl"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>בחירת משתתפים לתחרות</title>
+<style>body{font:18px/1.6 Arial;color:#18344b;max-width:600px;margin:auto;padding:24px}input,button,textarea,select{font:inherit;padding:10px;display:block;margin:12px 0;width:100%;box-sizing:border-box;border:1px solid #7a989a;border-radius:8px}button{background:#116854;color:white}input[type=checkbox]{display:inline;width:auto;margin-left:10px}label{display:block}textarea{direction:ltr}</style>
+<h1>בחירת משתתפים לתחרות</h1>
+<form id="login"><input id="email" autocomplete="username" type="email" placeholder="דוא״ל של צוות הנוכחות" required><input type="password" autocomplete="current-password" id="password" placeholder="סיסמה" required><button disabled>כניסה</button></form>
+<section hidden><textarea id="ticket" placeholder="הדביקו בקשת ייבוא מהתחרות"></textarea><button id="get">בחירת קבוצה</button><select id="groups" hidden></select><div id="list"></div><button id="send" hidden>אישור העברה</button><button id="out">יציאה</button></section><p role="status"></p>
+<script type="module">
+import {access} from './access.js';
+const $=s=>document.querySelector(s),msg=s=>$('p').textContent=s;
+const run=f=>async e=>{e.preventDefault();msg('');try{await f()}catch{msg('הפעולה לא הושלמה. בדקו קוד, שיוך לקבוצה ותוקף הבקשה.')}};
+function clear(){ $('#list').replaceChildren();$('#send').hidden=true }
+let request='',epoch=0;
+try{
+ const auth=await access('attendance',()=>location.reload());
+ $('#login button').disabled=false;
+ $('#login').onsubmit=run(async()=>{
+   const pass=$('#password').value;$('#password').value='';
+   if(!await auth.login($('#email').value,pass))return;
+   $('#login').hidden=true;$('section').hidden=false;
+ });
+ $('#out').onclick=()=>auth.signOut();
+ $('#ticket').oninput=()=>{epoch++;clear();$('#groups').hidden=true;request=''};
+ $('#get').onclick=run(async()=>{
+   clear();request=$('#ticket').value.trim();const n=++epoch;
+   const groups=await auth.api('groups',{request});
+   if(n!==epoch)return;
+   $('#groups').replaceChildren(new Option('בחרו קבוצה',''),...groups.map(g=>new Option(g.name,g.key)));
+   $('#groups').hidden=false;
+ });
+ $('#groups').onchange=run(async()=>{
+   clear();const group=$('#groups').value,n=++epoch;if(!group)return;
+   const players=await auth.api('players',{request,group});if(n!==epoch)return;
+   for(const p of players){
+     const l=document.createElement('label'),i=document.createElement('input');
+     i.type='checkbox';i.value=p.entryRef;l.append(i,p.displayName+' · '+p.entryRef.slice(0,5));$('#list').append(l);
+   }
+   $('#send').hidden=!players.length;
+ });
+ $('#send').onclick=run(async()=>{
+   const selected=[...document.querySelectorAll('input:checked')].map(x=>x.value);
+   if(!selected.length||!confirm('להעביר '+selected.length+' משתתפים לתחרות שביקשה את הרשימה?'))return;
+   const r=await auth.api('send',{request,group:$('#groups').value,selected});
+   clear();$('#groups').hidden=true;$('#ticket').value='';msg('נשלחו '+r.count+' משתתפים לאישור בתחרות.');
+ });
+}catch{msg('האתר טרם הוגדר. הגישה חסומה.')}
+</script></html>
