@@ -33,7 +33,7 @@ function hermonSessions(groups, players, records, cancellations, date) {
   return [...slots.values()].map(({ group, marks, cancelled }) => {
     const values = [...marks.values()];
     const size = values.length, left = values.filter((v) => !v).length;
-    return { group, cancelled, size, left, done: !cancelled && size > 0 && !left,
+    return { group, cancelled, size, left, absentIds: new Set([...marks].filter(([, mark]) => mark === "Absent").map(([id]) => id)), done: !cancelled && size > 0 && !left,
       here: values.filter((v) => v === "Present").length };
   }).sort((a, b) => (a.group.startTime || "99:99").localeCompare(b.group.startTime || "99:99") ||
     a.group.name.localeCompare(b.group.name, "he"));
@@ -105,6 +105,7 @@ function HermonDay({ profile, groups, players, attendance, records, cancellation
   const date = E(), slots = hermonSessions(groups, players, records, cancellations, date);
   const valid = slots.filter((s) => !s.cancelled);
   const { slot, title } = hermonFocus(valid, hermonTime()), group = slot?.group;
+  const absentKey = group && JSON.stringify([date, group.id]);
   const from = hermonOffset(date, -6), ids = new Set(groups.map((g) => g.id));
   const weekly = new Map();
   for (const r of attendance) {
@@ -126,18 +127,31 @@ function HermonDay({ profile, groups, players, attendance, records, cancellation
     h("div", { className: "hm-heading" },
       h("div", null, h("h1", null, first ? "שלום, " + first : "שלום"), h("p", null, Ke(date))),
       h("button", { type: "button", "aria-label": "יומן האימונים", onClick: calendar }, h(ge, { size: 22 }))),
-    h("div", { className: "hm-hero" },
+    h("div", { className: "hm-hero spin-home" },
+      h("figure", { className: "spin-shot", "aria-hidden": true },
+        h("img", { src: "./logo.png", alt: "" })),
       h("span", null, title),
       h("h2", null, group ? group.name : slots.length ? "אימוני היום בוטלו" : "יום ללא אימונים"),
       group && group.startTime && h("div", null, h(HermonClock, { size: 16 }), h("bdi", { dir: "ltr" }, [group.startTime,group.endTime].filter(Boolean).join("–"))),
       group?.location && h("div", null, h(HermonPin, { size: 16 }), group.location),
-      h("button", { type: "button", onClick: group ? () => open(group.id, date) : calendar },
-        h(group ? HermonCheck : ge, { size: 19 }), group ? label : "לכל השבוע")),
+      slot?.size > 0 && h("div", { className: "spin-score" },
+        h("strong", { dir: "ltr" }, slot.here, h("small", null, " / ", slot.size)),
+        "הגיעו",
+        slot.absentIds.size > 0 && h("button", { type: "button", "aria-expanded": detail === absentKey,
+          onClick: () => show(detail === absentKey ? null : absentKey) }, slot.absentIds.size, " נעדרו", h(HermonArrow, { size: 16 })),
+        slot.left > 0 && h("b", null, slot.left, " ללא סימון")),
+      group && detail === absentKey && slot.absentIds.size > 0 && h("p", { className: "spin-names" },
+        players.filter((p) => p.groupId === group.id && slot.absentIds.has(p.id)).map((p) => p.name).join(" · ")),
+      slot?.size > 0 && h("div", { className: "spin-track", "aria-hidden": true },
+        h("i", { style: { width: (slot.here / slot.size * 100) + "%" } })),
+      h("button", { type: "button", className: "spin-action", onClick: group ? () => open(group.id, date) : calendar },
+        h(group ? HermonCheck : ge, { size: 21 }), group ? label : "לכל השבוע",
+        h("i", null, h(HermonArrow, { size: 25, "aria-hidden": true })))),
     h("div", { className: "hm-stats" },
       stats.map(([name, num, den], i) => h("button", { key: name, type: "button", "aria-expanded": detail === i,
         onClick: () => show(detail === i ? null : i) },
         h("strong", { dir: "ltr" }, num, den !== null && h("small", null, "/", den)), name)),
-      detail !== null && h("p", null, stats[detail][3])),
+      Number.isInteger(detail) && h("p", null, stats[detail][3])),
     h("div", { className: "hm-heading" }, h("h2", null, "אימוני היום"),
       h("button", { type: "button", onClick: calendar }, "לכל השבוע", h(HermonArrow, { size: 16 }))),
     h(HermonList, { slots, date, today: date, open, readOnly }));
