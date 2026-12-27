@@ -11,7 +11,8 @@ import { oauthRoute } from "./google.js";
 import { META_TOOL_DEFS, makeMetaTools, metaRoute, publishDue, rulesPrompt, stalePost, metaLink, metaPermanentLink, mediaUrl } from "./meta.js";
 import { waConfig, sendText, typing, downloadMedia, notifyOwner, sendVoice, sendImage, incomingText, tappedQuestion, setOwnerFeed } from "../../agents/lib/whatsapp.mjs";
 import { pushOwnerFeed, mirrorOwnerFeed, pruneFilledAttendance } from "./ownerFeed.js";
-import { codexRoute } from "./codex.js";
+import { codexRoute, sha256 } from "./codex.js";
+import { queuePersonal } from "./personal.js";
 import { runOwnerInbox } from "./ownerInbox.js";
 import { shortLinks, remindCoaches, coachSummaries, readReceipts, staleFailures, flushPending, staffSend, noteInbound, morningGreetings, watchReads, parentMsgNag, trialCheck, absenceLinksNag } from "./reminders.js";
 import { INBOX_TOOL_DEFS, MEMORY_TOOL_DEFS, makeMemoryTools, makeInboxTools, inboxRoute, claudeRoute, EXTERNAL, staleInbox, staleTasks, planReply, queuePlanReply, queueTap, queueFile } from "./inbox.js";
@@ -304,7 +305,8 @@ async function handle(m, env) {
       const agent=jobs.get(p);await store.update("agentReports/bot",cur=>({requests:[...new Set([...(cur.requests||[]),agent])]}));
       return void(await reply("בקשת ההרצה נרשמה. התוצאה תופיע לאחר הסיום."));
     }
-    await reply(await privacyReply(store,privateText));
+    const personal = await queuePersonal(m, env, store, sha256);
+    await reply(personal ?? await privacyReply(store,privateText));
 
   };
   try {

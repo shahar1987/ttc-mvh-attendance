@@ -188,6 +188,24 @@ const before = sent.length;
 await webhook("היי", "972511111111");
 assert.equal(sent.length, before);
 
+// Explicit personal commands use a fixed intent, without model calls or club reads/writes.
+env.CODEX_PERSONAL_REQUESTS="on";
+const personalStart=patches.length;
+const attendanceBefore=JSON.stringify([...docs].filter(([k])=>k.startsWith("attendance/")));
+await webhook("אישי: יומן היום",env.OWNER_PHONE,"personal-once");
+const personalDocs=[...docs].filter(([k,v])=>k.startsWith("agentReports/ask_")&&v.scope==="owner-personal-read-v1");
+assert.equal(personalDocs.length,1);assert.equal(personalDocs[0][1].intent,"calendar-today");
+assert.ok(!("request" in personalDocs[0][1]));
+await webhook("אישי: יומן היום",env.OWNER_PHONE,"personal-once");
+await webhook("אישי: יומן היום", "972511111111", "personal-foreign");
+await webhook("אישי: יומן היום",env.OWNER_PHONE,"personal-forwarded",{type:"text",text:{body:"אישי: יומן היום"},context:{forwarded:true}});
+await webhook("אישי: יומן היום\nנועה לוי",env.OWNER_PHONE,"personal-private");
+assert.equal([...docs.values()].filter(v=>v.scope==="owner-personal-read-v1").length,1);
+assert.ok(patches.slice(personalStart).every(p=>p.path.startsWith("agentReports/")));
+assert.equal(JSON.stringify([...docs].filter(([k])=>k.startsWith("attendance/"))),attendanceBefore);
+assert.equal(geminiCalls.length,0);
+delete env.CODEX_PERSONAL_REQUESTS;
+
 // 4. חתימה לא תקינה
 const bad = await worker.fetch(new Request("https://x/webhook", { method: "POST", body: "{}", headers: { "x-hub-signature-256": "sha256=00" } }), env, { waitUntil() {} });
 assert.equal(bad.status, 401);
