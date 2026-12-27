@@ -62,6 +62,8 @@ import {
 import {
   onAuthStateChanged as Le,
   signInWithEmailAndPassword as Ue,
+  getMultiFactorResolver as attendanceResolver,
+  TotpMultiFactorGenerator as attendanceTotp,
   sendPasswordResetEmail as PRE,
   getMultiFactorResolver as attendanceMfaResolver,
   TotpMultiFactorGenerator as attendanceTotpGenerator,
@@ -3526,7 +3528,16 @@ function tt() {
     o = async () => {
       (c(""), setOk(""), m(!0));
       try {
-        await Ue(D, loginIdToEmail(t), a);
+        try {
+          await Ue(D, loginIdToEmail(t), a);
+        } catch (err) {
+          if (err.code !== "auth/multi-factor-auth-required") throw err;
+          const resolver = attendanceResolver(D, err);
+          const hint = resolver.hints.find((h) => h.factorId === attendanceTotp.FACTOR_ID);
+          const code = hint && window.prompt("קוד בן שש ספרות מאפליקציית האימות");
+          if (!code || !/^\d{6}$/.test(code)) throw err;
+          await resolver.resolveSignIn(attendanceTotp.assertionForSignIn(hint.uid, code));
+        }
       } catch (x) {
         if(beginMfa(x))return;
         c(
