@@ -13,7 +13,7 @@ const GRACE_MIN = 30;
 const START_GRACE_MIN = 10;
 const remindAt = (g) => (toMin(g.startTime) !== null ? toMin(g.startTime) + START_GRACE_MIN : toMin(g.endTime) !== null ? toMin(g.endTime) + GRACE_MIN : null);
 // הקישור פותח את האפליקציה ישר על מסך הסימון של הקבוצה (part-b.js קורא את #group=)
-const APP_URL = "https://shahar1987.github.io/ttc-mvh-attendance/";
+const APP_URL = "https://ttc-mvh-attend-host-261222.web.app/";
 
 // 🔗 קישורי wa.me עם נוסח בעברית יוצאים ארוכים מאוד (כל אות מקודדת ל-%D7%..) וממלאים את המסך.
 // מחליפים כל אחד בקישור קצר של ה-worker (/w/<id>) שמפנה אליו. נשמרים 7 ימים ב-agentReports/links. בלי PUBLIC_URL — משאירים כמו שהם.

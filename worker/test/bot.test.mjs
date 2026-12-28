@@ -265,7 +265,7 @@ const toCoach = sent.slice(n0).filter((b) => b.type === "template" && b.to !== "
 assert.equal(toCoach.length, 1, "רק המאמן של נוער (בוגרים מילאו, ערב עוד לא נגמר, לרון אין טלפון)");
 assert.equal(toCoach[0].to, "972501234567");
 assert.equal(toCoach[0].template.name, "coach_attendance_reminder");
-assert.deepEqual(toCoach[0].template.components[0].parameters.map((x) => x.text), ["יוסי", "נוער · https://shahar1987.github.io/ttc-mvh-attendance/#group=g3"], "קישור שפותח ישר את הקבוצה");
+assert.deepEqual(toCoach[0].template.components[0].parameters.map((x) => x.text), ["יוסי", "נוער · https://ttc-mvh-attend-host-261222.web.app/#group=g3"], "קישור שפותח ישר את הקבוצה");
 assert.match(rem, /נוער — יוסי: נשלחה תזכורת ✓/);
 assert.doesNotMatch(rem, /wa\.me/, "כשהשליחה הצליחה אין קישור ידני");
 assert.match(rem, /נוער — רון: אין טלפון שמור/);
@@ -424,7 +424,7 @@ for (const p of ["groups/g7", "players/p7", "groups/g8", "players/p8"]) docs.del
   assert.match(await parentMsgNag(on, db(env), waConfig(env), mon("08")), /^nag: .*יוסי \(\d+ הודעות\) ✓/);
   const m = sent.slice(n5).filter((b) => b.type === "template" && b.template.name === "coach_notice" && b.to === "972501234567");
   assert.equal(m.length, 1);
-  assert.match(m[0].template.components[0].parameters[1].text, /^בוקר טוב יוסי, .*היעדרות.* שעוד לא נשלחו \(.*בוגרים.*\)\. אפשר לשלוח מכאן בלחיצה: https:\/\/shahar1987/);
+  assert.match(m[0].template.components[0].parameters[1].text, /^בוקר טוב יוסי, .*היעדרות.* שעוד לא נשלחו \(.*בוגרים.*\)\. אפשר לשלוח מכאן בלחיצה: https:\/\/ttc-mvh-attend-host-261222\.web\.app\/#group=g5$/);
   assert.ok(!sent.slice(n5).some((b) => b.to === "972500000000"), "שקט לבעלים כשתזכורת היעדרות למאמן יצאה תקין");
   assert.equal(await parentMsgNag(on, db(env), waConfig(env), mon("09")), "done today");
   docs.delete("players/n1");
@@ -868,7 +868,7 @@ assert.equal(sent.length, n4c);
   globalThis.waFailNext = 1;
   const r = await remindCoaches(env, store, waConfig(env), new Date("2026-10-25T16:00:00Z"));
   assert.match(r, /נוער — יוסי: השליחה נכשלה, אפשר לשלוח בעצמך: https:\/\/wa\.me\/972501234567\?text=/);
-  assert.match(decodeURIComponent(r.split("text=")[1].split(/\s/)[0]), /ttc-mvh-attendance\/#group=g3$/);
+  assert.match(decodeURIComponent(r.split("text=")[1].split(/\s/)[0]), /https:\/\/ttc-mvh-attend-host-261222\.web\.app\/#group=g3$/);
   assert.match(r, /בוגרים — יוסי: נשלחה תזכורת ✓/, "כישלון אצל קבוצה אחת לא עוצר את האחרות");
 }
 
