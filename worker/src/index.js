@@ -4,6 +4,7 @@
 //   1. מוודא שההודעה באמת מ-Meta (חתימה עם App Secret)
 //   2. עונה למספר של הבעלים (OWNER_PHONE), ולמדריכים שהבעלים הפעיל (coaches.js) — רק על הקבוצות שלהם. כל מספר אחר — מתעלם.
 //   3. מעביר ל-Gemini עם הכלים שב-tools.js, ושולח את התשובה בוואטסאפ.
+import { localDate, requireDay, queueAllowed } from "../../agents/lib/weekend-guard.mjs";
 import { db, DELETE } from "./firestore.js";
 import { privateAttendanceStats, PRIVACY_MESSAGE } from "../../agents/lib/privacy.mjs";
 import { TOOL_DEFS, makeTools, awaitingYes } from "./tools.js";
@@ -446,7 +447,7 @@ export async function deliverOutbox(env, store, wa) {
   await drainQueue(store, "agentReports/bot", "outboxQueue", {
     // בכל ריצה: הודעה אחת למדריך (~5 בקשות) ועד שתיים לבעלים (~2 כל אחת). ריצה רגילה כבר עולה ~40 מתוך 50 הבקשות של ה-worker.
     // shortcut: 6 מדריכים = שעה וחצי; אם יהיו יותר — לשלוח את הסיכום השבועי בכמה ריצות נפרדות או לעבור לתוכנית בתשלום
-    pick: (xs) => [xs.find((x) => x.to), ...xs.filter((x) => !x.to).slice(0, 2)].filter(Boolean),
+    pick: (xs) => [xs.find((x) => x.to && queueAllowed(x)), ...xs.filter((x) => !x.to).slice(0, 2)].filter(Boolean),
     run: async (items) => {
       const bot = (await store.get("agentReports/bot")) || {};
       const ok = [];
@@ -455,7 +456,10 @@ export async function deliverOutbox(env, store, wa) {
           const raw = String(x.text || "").slice(0, 3500);
           let text = raw;
           if (x.to) {
-            const wamid = await staffSend(store, wa, { phone: x.to, name: x.who, uid: x.uid }, raw, String(x.templateParam || text).replace(/\s+/g, " ").slice(0, 900));
+            if (!queueAllowed(x)) continue; // leave unsent item for explicit review; do not mark sent
+            const approvedDay = localDate(x.at).day;
+            requireDay(approvedDay);
+            const wamid = await staffSend(store, wa, { phone: x.to, name: x.who, uid: x.uid }, raw, String(x.templateParam || text).replace(/\s+/g, " ").slice(0, 900), approvedDay);
             // הבעלים יקבל "✓✓ קרא" כשהמדריך פותח, כמו בשליחה מהבוט
             if (wamid) await watchReads(store, { [wamid]: { who: x.who || "מדריך", phone: x.to, text: raw, what: `"${text.replace(/\s+/g, " ").slice(0, 40)}"`, at: new Date().toISOString() } }).catch(() => {});
             x.how = "direct";

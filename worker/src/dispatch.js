@@ -7,7 +7,8 @@
 //   admin-tools.yml   — משימות ניהול ממתינות (adminTasks עם status=pending)
 //   board-members.yml — כניסות צוות וגיליונות, כל שעה (סעיף 4)
 //   agents.yml (autosend)  — הודעות להורים כל ערב (dispatchEvening). 3.11: ה-cron של GitHub רץ פעם בשעות
-const ALLOWED = new Set(["scan", "bugcheck", "ideas", "supervisor", "content", "insights", "autosend"]);
+import { workingDay } from "../../agents/lib/weekend-guard.mjs";
+const ALLOWED = new Set(["scan", "bugcheck", "ideas", "supervisor", "content", "insights"]);
 
 async function dispatch(env, workflow, inputs) {
   const repo = env.GH_REPO || "shahar1987/ttc-mvh-attendance";
@@ -29,7 +30,7 @@ export async function dispatchWorkflows(env, store) {
   let taken = [];
   await store.update("agentReports/bot", (bot) => {
     taken = [...new Set((bot.requests || []).filter((r) => ALLOWED.has(r)))];
-    return taken.length ? { requests: [] } : null;
+    return taken.length ? { requests: (bot.requests || []).filter(r => !ALLOWED.has(r)) } : null;
   });
   const failed = [];
   for (const agent of taken) {
@@ -96,7 +97,7 @@ export async function dispatchWorkflows(env, store) {
 // הנעילה והיומן ב-autosend.mjs מונעים שליחה כפולה.
 export function eveningSlot(now) {
   const p = Object.fromEntries(new Intl.DateTimeFormat("en-US", { timeZone: "Asia/Jerusalem", hourCycle: "h23", weekday: "short", hour: "numeric", minute: "numeric" }).formatToParts(new Date(now)).map((x) => [x.type, x.value]));
-  return p.weekday !== "Sat" && +p.hour >= 20 && +p.hour <= 22 && +p.minute >= 40;
+  return workingDay(now) && +p.hour >= 20 && +p.hour <= 22 && +p.minute >= 40;
 }
 
 // סריקת בוקר (07:00), נתוני פרסום ליליים (04:00) וסיכום שבועי בשישי (09:30): ה-cron של GitHub מאחר לעתים 6–11 שעות,

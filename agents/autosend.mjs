@@ -22,6 +22,7 @@ export const SINGLE_FROM = "2026-11-24"; // הודעה על היעדרות אח�
 const SINGLE_DAYS = 2; // נוכחות שסומנה באיחור (עד יומיים) עדיין מקבלת הודעה
 const KEY = /^(absence|repeat|welcome|trial):\d{4}-\d{2}-\d{2}:[A-Za-z0-9]{1,40}:[A-Za-z0-9_]{1,40}$/;
 
+import { localDate, workingDay, allowedDay, requireDay } from "./lib/weekend-guard.mjs";
 const DAYS = ["ראשון", "שני", "שלישי", "רביעי", "חמישי", "שישי", "שבת"];
 function daysText(days) {
   const d = [...new Set(days || [])].filter((x) => x >= 0 && x <= 6).sort().map((x) => DAYS[x]);
@@ -225,6 +226,7 @@ export function chunks(items, max = 3000) {
 // io: send(messages) → {sent:[keys], failed:[{key,reason}]}, log(keys), mark(keys), tell(text), hold().
 // נזרק מ-send = לא ידוע מה יצא (אין תוצאה מהשולח) אם err.unknown; אחרת שום דבר לא יצא.
 export async function deliver({ today, messages, noPhone = [], noPhoneTold, requested, held, stopped = [], stopKeys = [] }, io) {
+  // The caller validates runtime before connecting; optional send mutation gate rechecks at dispatch.
   if (stopped.length) {
     await io.tell(`🔕 קיבלו כבר שתי הודעות על שני אימונים נפרדים ועדיין לא חזרו, אז לא נשלחה להם הודעה נוספת: ${stopped.join(", ")}. כדאי לדבר איתם ישירות.`);
     await io.log(stopKeys);
@@ -271,7 +273,7 @@ export async function deliver({ today, messages, noPhone = [], noPhoneTold, requ
 }
 
 const WA_API = "https://api.github.com/repos/shahar1987/wa-sender";
-export function waSender(token, sleep = (ms) => new Promise((r) => setTimeout(r, ms))) {
+export function waSender(token, sleep = (ms) => new Promise((r) => setTimeout(r, ms)), approvedDay = localDate().day) {
   const api = (path, init = {}) => fetch(`${WA_API}/${path}`, { ...init, headers: { authorization: `Bearer ${token}`, accept: "application/vnd.github+json", "user-agent": "ttc-autosend", "content-type": "application/json" } });
   const read = async (path) => {
     const r = await api(`contents/${path}`);
@@ -293,9 +295,10 @@ export function waSender(token, sleep = (ms) => new Promise((r) => setTimeout(r,
       }
     },
     async send(messages) {
+      requireDay(approvedDay);
       const id = randomUUID();
       const list = messages.map(({ key, to, text }) => ({ key, to, text }));
-      const r = await api("actions/workflows/wa.yml/dispatches", { method: "POST", body: JSON.stringify({ ref: "main", inputs: { mode: "batch", messages: JSON.stringify(list), result: id } }) });
+      const r = await api("actions/workflows/wa.yml/dispatches", { method: "POST", body: JSON.stringify({ ref: "main", inputs: { mode: "batch", messages: JSON.stringify(list), result: id, business_date: approvedDay } }) });
       if (r.status !== 204) throw new Error(`הפעלת השולח נכשלה (${r.status})`);
       let readErr = null; // 11.12: קריאה שנכשלה הייתה נבלעת, ואחרי 35 דקות נשאר רק "לא החזיר תוצאה" בלי הסיבה
       for (let i = 0; i < 210; i++) { // עד 35 דקות: התור של wa משותף, ובין הודעות יש הפרש אקראי של 20-60 שניות
@@ -315,6 +318,8 @@ const israelHour = () => Number(new Intl.DateTimeFormat("en-GB", { timeZone: "As
 
 async function run() {
   const requested = process.env.AUTOSEND_REQUESTED === "1";
+  const approvedDay = localDate().day;
+  if (!workingDay() || (requested && !allowedDay(process.env.AUTOSEND_APPROVED_DAY))) return console.log("autosend: weekend or missing fresh manual approval; no send");
   if (!requested && (israelHour() < 20 || israelHour() > 22)) return console.log("autosend: outside the evening window");
   if (requested && (israelHour() < 8 || israelHour() > 22)) return console.log("autosend: no messages to parents at night, even on request"); // הרצה חוזרת אוטומטית לא תשלח ב-4 בבוקר
   const [{ firestore, loadAll }, { tellOwner }] = await Promise.all([import("./lib/firebase.mjs"), import("./lib/owner.mjs")]);
@@ -335,7 +340,7 @@ async function run() {
   if (locked) return console.log("autosend: another run is active");
   try {
     if (!process.env.WA_SENDER_TOKEN) throw new Error("חסר הסוד WA_SENDER_TOKEN בגיטהאב");
-    const wa = waSender(process.env.WA_SENDER_TOKEN);
+    const wa = waSender(process.env.WA_SENDER_TOKEN, undefined, approvedDay);
     const today = israelToday();
     const [players, groups, attendance, cancellations, log, bot] = await Promise.all([...["players", "groups", "attendance", "cancellations"].map((n) => loadAll(db, n)), wa.log(), botRef.get()]);
     const sent = new Set(log.map((x) => x.key));

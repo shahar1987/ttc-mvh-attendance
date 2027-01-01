@@ -23,13 +23,16 @@ on:
     - cron: "0 6 * * 5"
     - cron: "17 * * * *"
     - cron: "*/10 * * * *"
-    - cron: "41 17-20 * * 0-5"
+    - cron: "41 17-20 * * 0-4"
   workflow_dispatch:
     inputs:
       agent:
         description: "איזה סוכן להריץ"
         type: choice
         options: [scan, bugcheck, ideas, supervisor, content, insights, weekly, diag, autosend]
+      approved_day:
+        description: "תאריך ישראל YYYY-MM-DD לאישור ידני חדש בלבד (לא שחזור תור)"
+        required: false
       evening:
         description: "autosend: הריצה הקבועה של הערב (מה-worker), לא בקשה של שלום"
         type: boolean
@@ -103,7 +106,7 @@ jobs:
             "0 6 * * 0")    RUN=ideas ;;  # הקמפיין השבועי עבר למשימה של קלוד (ראשון 08:30, /insights/campaign) — content רק בהפעלה ידנית
             "0 6 * * 5")    RUN=weekly ;;  # שישי 08:00 בחורף (09:00 בשעון קיץ)
             "17 * * * *")   RUN=supervisor ;;
-            "41 17-20 * * 0-5") RUN=autosend ;;
+            "41 17-20 * * 0-4") RUN=autosend ;;
             "*/10 * * * *") RUN="$POLL_RUN" ;;
             *)              RUN="$INPUT_AGENT" ;;
           esac
@@ -173,7 +176,8 @@ jobs:
         working-directory: agents
         env:
           WA_SENDER_TOKEN: ${{ secrets.WA_SENDER_TOKEN }}
-          AUTOSEND_REQUESTED: ${{ (github.event.schedule == '41 17-20 * * 0-5' || inputs.evening) && '0' || '1' }}
+          AUTOSEND_APPROVED_DAY: ${{ inputs.approved_day }}
+          AUTOSEND_REQUESTED: ${{ (github.event.schedule == '41 17-20 * * 0-4' || inputs.evening) && '0' || '1' }}
         run: node autosend.mjs run
 
       - name: 🛡️ Supervisor

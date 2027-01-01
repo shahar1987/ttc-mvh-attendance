@@ -8,9 +8,11 @@ import { weeklySummary, coachMessages, weeklyHealth, weeklyChanges, waitDelivery
 import { reportHere } from "./lib/owner.mjs";
 import { waConfig, sendTemplate } from "./lib/whatsapp.mjs";
 
+import { workingDay, localDate, requireDay } from "./lib/weekend-guard.mjs";
 const db = firestore();
 const today = israelToday();
-const preview = process.env.WEEKLY_PREVIEW === "1";
+const approvedDay = localDate().day;
+const preview = process.env.WEEKLY_PREVIEW === "1" || !workingDay();
 const last = (await db.collection("agentReports").doc("weekly").get()).data() || {};
 // פעם אחת ביום, מי שלא יפעיל: ה-cron של GitHub ב-08:00 וה-worker ב-09:30 (13.12: אם ה-cron הגיע בזמן, הסיכום יצא פעמיים).
 // הרצה ידנית מכוונת — WEEKLY_FORCE=1
@@ -46,6 +48,7 @@ if (!preview && items.length && wa) {
   const watch = {};
   for (const c of coaches) {
     try {
+      requireDay(approvedDay);
       const wamid = await sendTemplate(wa, c.phone, "club_message", [c.param], "he", c.name);
       if (wamid) watch[wamid] = { who: c.name, what: "הסיכום השבועי", at: new Date().toISOString() };
       direct.sent.push(c.name);
@@ -55,7 +58,7 @@ if (!preview && items.length && wa) {
   }
   if (Object.keys(watch).length) await db.collection("agentReports").doc("bot").set({ readWatch: watch }, { merge: true });
   console.log(`::notice::weekly direct sent=${direct.sent.length} failed=${direct.failed.length}`);
-} else if (!preview && items.length) await db.collection("agentReports").doc("bot").set({ outboxQueue: FieldValue.arrayUnion(...items) }, { merge: true });
+} else if (!preview && items.length) { requireDay(approvedDay); await db.collection("agentReports").doc("bot").set({ outboxQueue: FieldValue.arrayUnion(...items) }, { merge: true }); }
 // מה השתנה מול השבוע שעבר (בפעם הראשונה אין עם מה להשוות)
 const nowFacts = Object.fromEntries(coaches.map((c) => [c.uid, { name: c.name, facts: c.facts }]));
 const changes = last.coachFacts ? weeklyChanges(last.coachFacts, nowFacts) : [];

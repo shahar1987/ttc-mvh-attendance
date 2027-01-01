@@ -3,6 +3,7 @@
 // הבוט שולח לכל מאמן שלה את התבנית coach_attendance_reminder עם קישור שפותח ישר את הקבוצה, והבעלים מקבל סיכום.
 // מאמן שהשליחה אליו נכשלה (למשל התבנית לא אושרה) — הבעלים מקבל עבורו קישור wa.me כמו פעם, ושולח בעצמו.
 import { addDays, israelToday, normalizePhone, isValidPhone, analyze, withoutSilentGroups } from "../../agents/lib/analysis.mjs";
+import { localDate, workingDay, requireDay, queueAllowed } from "../../agents/lib/weekend-guard.mjs";
 import { waLink, notifyOwner, sendTemplate, sendText } from "../../agents/lib/whatsapp.mjs";
 import { renderTemplate } from "../../agents/templates.mjs";
 import { outboxMap } from "./queue.js";
@@ -57,6 +58,8 @@ const demoted = (u) => !!u?.role && !["admin", "coach"].includes(String(u.role).
 const withStale = (quiet, users) => [...quiet, ...users.filter(demoted).map((u) => u.id)];
 
 export async function remindCoaches(env, store, wa, now = new Date()) {
+  if (!workingDay(now)) return "weekend: no training reminders";
+  const approvedDay = localDate(now).day;
   const today = israelToday(now);
   const { dow, min } = israelNow(now);
   const bot = (await store.get("agentReports/bot")) || {};
@@ -95,6 +98,7 @@ export async function remindCoaches(env, store, wa, now = new Date()) {
     const link = `${APP_URL}#group=${g.id}`;
     try {
       // הקישור נכנס בפרמטר של שם הקבוצה, כי נוסח התבנית המאושרת לא כולל קישור
+      requireDay(approvedDay);
       await sendTemplate(wa, phone, "coach_attendance_reminder", [c.name, `${g.name} · ${link}`]);
       sentCount++;
       lines.push(`• ${g.name} — ${c.name}: נשלחה תזכורת ✓`);
@@ -132,6 +136,8 @@ export async function remindCoaches(env, store, wa, now = new Date()) {
 // נשלח בתבנית club_message (מאושרת), ומזהה ההודעה נשמר ב-readWatch כדי שהבעלים יקבל "קרא" (readReceipts).
 const SUMMARY_MIN = 5;
 export async function coachSummaries(env, store, wa, now = new Date()) {
+  if (!workingDay(now)) return "weekend: no training reminders";
+  const approvedDay = localDate(now).day;
   const today = israelToday(now);
   const { dow, min } = israelNow(now);
   const bot = (await store.get("agentReports/bot")) || {};
@@ -172,6 +178,7 @@ export async function coachSummaries(env, store, wa, now = new Date()) {
       const c = users.find((u) => u.id === id) || { name: "מאמן" };
       if (!isValidPhone(c.phone || "")) { problems.push(`• ${g.name} — ${c.name}: אין טלפון שמור`); continue; }
       try {
+        requireDay(approvedDay);
         const wamid = await toCoach(store, wa, c, text, bot);
         if (wamid) watch[wamid] = { who: c.name, what: `סיכום אימון ${g.name}`, at: now.toISOString() };
         out.push(`${g.name} — ${c.name} ✓`);
@@ -253,11 +260,11 @@ export async function staleFailures(store, wa, now = new Date()) {
 async function report(store, wa, hits) {
   if (!hits.length) return [];
   // נחסמה כתבנית → נשמרת בתור, ויוצאת כטקסט רגיל ברגע שהנמען כותב לשולה (חלון 24 שעות נפתח). 131026/131030 — זה לא יעזור
-  const queued = hits.filter(({ s, phone, text }) => s.status === "failed" && phone && text && ![131026, 131030].includes(s.errors?.[0]?.code));
+  const queued = hits.filter(h => h.s.status === "failed" && h.phone && h.text && ![131026, 131030].includes(h.s.errors?.[0]?.code) && queueAllowed(h));
   if (queued.length)
     await store.update("agentReports/bot", (cur) => {
       const pend = { ...(cur.pendingDelivery || {}) };
-      for (const { phone, who, text } of queued) pend[phone] = [...(pend[phone] || []), { who, text, at: new Date().toISOString() }].slice(-5);
+      for (const { phone, who, text, at } of queued) pend[phone] = [...(pend[phone] || []), { who, text, at }].slice(-5); // preserve original send day, not failed receipt day
       return { pendingDelivery: pend };
     });
   // שקט כשהכול תקין (החלטת הבעלים 7.12): לא מציפים ב-"✓✓ קרא/ה" — מדווחים לבעלים רק על כשלי מסירה.
@@ -281,9 +288,11 @@ async function report(store, wa, hits) {
 // חלון 24 השעות של Meta: מאמן שכתב לשולה ב-23 השעות האחרונות מקבל טקסט רגיל, בלי תבנית —
 // כך לא חלה עליו מגבלת הודעות השיווק (131049). אחרת — תבנית כרגיל.
 const DAY = 23 * 3600 * 1000;
-export async function staffSend(store, wa, { phone, name, uid }, text, param = text) {
+export async function staffSend(store, wa, { phone, name, uid }, text, param = text, approvedDay = localDate().day) {
+  requireDay(approvedDay);
   let last = ((await store.get("agentReports/bot")) || {}).lastInbound?.[phone];
   if (!last && uid) last = (((await store.get(`agentReports/coach_${uid}`)) || {}).history || []).filter((h) => h.role === "user").at(-1)?.at;
+  requireDay(approvedDay);
   if (last && Date.now() - new Date(last).getTime() < DAY) return sendText(wa, phone, text);
   return sendTemplate(wa, phone, "club_message", [param], "he", name);
 }
@@ -295,17 +304,18 @@ export const noteInbound = (store, phone, now = new Date()) =>
   }));
 
 export async function flushPending(store, wa, phone) {
+  if (!workingDay()) return [];
   let list = [];
   await store.update("agentReports/bot", (cur) => {
-    list = cur.pendingDelivery?.[phone] || [];
+    const all = cur.pendingDelivery?.[phone] || [];
+    list = all.filter(m => queueAllowed(m));
     if (!list.length) return null;
-    const { [phone]: _, ...rest } = cur.pendingDelivery;
-    return { pendingDelivery: rest };
+    return { pendingDelivery: { ...cur.pendingDelivery, [phone]: all.filter(m => !queueAllowed(m)) } };
   });
   if (!list.length) return [];
   const done = [], back = [];
   for (const m of list) {
-    try { await sendText(wa, phone, m.text); done.push(m); } catch { back.push(m); }
+    try { if (!queueAllowed(m)) throw Error("stale or weekend; not sent"); await sendText(wa, phone, m.text); done.push(m); } catch { back.push(m); }
   }
   // שליחה שנכשלה — חוזרת לתור לפעם הבאה שיכתוב
   if (back.length) await store.update("agentReports/bot", (cur) => ({ pendingDelivery: { ...(cur.pendingDelivery || {}), [phone]: [...back, ...(cur.pendingDelivery?.[phone] || [])] } }));
@@ -321,6 +331,8 @@ export async function flushPending(store, wa, phone) {
 // Gemini מנסח כל יום מחדש; אם הוא לא עונה — נוסח קבוע, כדי שהתזכורת תגיע בכל מקרה. פעם אחת ביום (מסומן לפני השליחה).
 const MORNING_MIN = 8 * 60;
 export async function morningGreetings(env, store, wa, gemini, now = new Date()) {
+  if (!workingDay(now)) return "weekend: no training reminders";
+  const approvedDay = localDate(now).day;
   const today = israelToday(now);
   const { dow, min } = israelNow(now);
   if (min < MORNING_MIN) return "too early";
@@ -351,6 +363,7 @@ export async function morningGreetings(env, store, wa, gemini, now = new Date())
       if (t && t.length < 400 && gs.every((g) => t.includes(g.name) && (!g.startTime || t.includes(g.startTime)))) text = t;
     } catch {}
     try {
+      requireDay(approvedDay);
       const wamid = await toCoach(store, wa, c, text);
       if (wamid) watch[wamid] = { who: c.name, what: "תזכורת הבוקר לאימון", at: now.toISOString() };
       out.push(`${c.name} ✓`);
@@ -380,6 +393,8 @@ export async function morningGreetings(env, store, wa, gemini, now = new Date())
 // כבוי עד ששולה מאשרת את הנוסח: PARENT_MSG_NAG = "on" ב-wrangler.toml.
 const NAG_MIN = 10 * 60;
 export async function parentMsgNag(env, store, wa, now = new Date()) {
+  if (!workingDay(now)) return "weekend: no training reminders";
+  const approvedDay = localDate(now).day;
   if (env.PARENT_MSG_NAG !== "on") return "nag off";
   const today = israelToday(now);
   const { dow, min } = israelNow(now);
@@ -433,6 +448,7 @@ export async function parentMsgNag(env, store, wa, now = new Date()) {
       parts.push(`⚠️ ${risk.length === 1 ? "שחקן שכדאי לבדוק מה שלומו" : "שחקנים שכדאי לבדוק מה שלומם"}: ${risk.map((x) => `${x.playerName} (${x.groupName}) — ${x.reason}`).join(" · ")}. ${risk.every((x) => x.adult) ? "כדאי להתקשר ולשאול אם הכל בסדר" : risk.some((x) => x.adult) ? "כדאי להתקשר (לבוגרים ישירות, לילדים להורים) ולשאול אם הכל בסדר" : "כדאי להתקשר להורים ולשאול אם הכל בסדר"}, ולספר לשחר מה עלה.`);
     const text = `בוקר טוב ${first}, ${parts.join(" ")}`;
     try {
+      requireDay(approvedDay);
       const wamid = await toCoach(store, wa, c, text);
       if (wamid) watch[wamid] = { who: c.name, what: n ? "תזכורת הודעות היעדרות" : "התראת נשירה", at: now.toISOString() };
       risk.forEach((x) => (riskDone[x.playerId] = today));
